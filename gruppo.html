@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Humanmusic Gruppo">
+<meta name="theme-color" content="#14101f">
+<title>Humanmusic · Gruppo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#14101f;--ink:#f4eee6;--dim:#a99fb8;--coral:#ff6b4a;--teal:#35d0c0;--gold:#ffc94a;--sky:#7fb8ff;--panel:rgba(20,16,31,.78)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow:hidden;overscroll-behavior:none}
+#stage{position:fixed;inset:0}
+video{display:none}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+h1{font:800 clamp(34px,10vw,60px)/1.0 Syne,system-ui,sans-serif;margin:0 0 12px;letter-spacing:-.02em}
+h1 span{color:var(--coral)}
+#intro{position:fixed;inset:0;overflow-y:auto;padding:calc(env(safe-area-inset-top) + 28px) 22px calc(env(safe-area-inset-bottom) + 28px);background:radial-gradient(120% 70% at 80% 0%,#1d2f4a 0%,var(--bg) 60%);z-index:5}
+#intro .wrap{max-width:560px;margin:0 auto}
+#intro p{color:var(--dim);margin:0 0 20px;font-size:17px}
+.map{list-style:none;padding:0;margin:0 0 24px;display:grid;gap:10px}
+.map li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;align-items:center;background:rgba(255,255,255,.05);border-radius:14px;padding:10px 12px}
+.map b{display:block;font-weight:600}
+.map small{color:var(--dim);font-size:14px}
+.ico{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-size:22px}
+label{display:block;font-weight:600;font-size:14px;color:var(--dim);margin:0 0 6px}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:#251d35;border-radius:12px;padding:4px;margin-bottom:18px}
+.seg button{font:inherit;font-weight:600;border:0;border-radius:9px;min-height:42px;background:transparent;color:var(--dim)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.go{width:100%;font:700 19px Syne,system-ui,sans-serif;border:0;border-radius:16px;min-height:58px;background:var(--coral);color:#1b0d08}
+.go.alt{background:#251d35;color:var(--ink);font-size:16px;min-height:50px;margin-top:10px}
+.go:disabled{opacity:.6}
+button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.note{font-size:13px;color:var(--dim);margin-top:14px}
+.tips{background:rgba(127,184,255,.08);border-radius:14px;padding:12px 14px;margin:0 0 20px;font-size:15px;color:var(--dim)}
+.tips b{color:var(--ink)}
+#err{color:var(--gold);font-weight:600;margin-top:14px;white-space:pre-line}
+#hud{position:fixed;left:0;right:0;top:0;display:none;justify-content:space-between;align-items:flex-start;gap:8px;padding:calc(env(safe-area-inset-top) + 10px) calc(env(safe-area-inset-right) + 12px) 0 calc(env(safe-area-inset-left) + 12px);z-index:3;pointer-events:none}
+#hud .grp{display:flex;gap:8px;pointer-events:auto}
+.pill{background:var(--panel);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-radius:999px;padding:8px 14px;font-size:15px;display:flex;align-items:center;gap:10px}
+.btn{width:46px;height:46px;border-radius:50%;border:0;background:var(--panel);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:var(--ink);display:grid;place-items:center}
+.btn[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.btn svg{width:22px;height:22px}
+#bars{position:fixed;left:0;right:0;bottom:0;display:none;gap:10px;padding:0 calc(env(safe-area-inset-right) + 12px) calc(env(safe-area-inset-bottom) + 12px) calc(env(safe-area-inset-left) + 12px);z-index:3;grid-template-columns:repeat(3,minmax(0,1fr))}
+.bar{background:var(--panel);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-radius:16px;padding:8px 12px}
+.bar div{display:flex;justify-content:space-between;font-size:14px;font-weight:600;gap:6px}
+.bar div span:last-child{font-variant-numeric:tabular-nums}
+.bar i{display:block;height:10px;border-radius:5px;background:rgba(255,255,255,.12);margin-top:6px;overflow:hidden}
+.bar i b{display:block;height:100%;width:0;border-radius:5px}
+#sim{display:none;gap:4px}
+#sim input{width:100%;margin:6px 0 0;accent-color:var(--gold)}
+#tip{position:fixed;left:50%;top:42%;transform:translate(-50%,-50%);z-index:3;display:none;text-align:center;max-width:86vw;border-radius:18px;padding:12px 18px}
+#load{position:fixed;inset:0;display:none;place-items:center;z-index:6;background:rgba(20,16,31,.85);text-align:center;padding:20px}
+.spin{width:46px;height:46px;border-radius:50%;border:4px solid rgba(255,255,255,.15);border-top-color:var(--coral);margin:0 auto 14px;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+</style>
+</head>
+<body>
+<div id="stage"><video id="cam" playsinline muted autoplay></video><canvas id="cv"></canvas></div>
+
+<div id="intro"><div class="wrap">
+  <h1>Human<span>music</span> gruppo</h1>
+  <p>Per un gruppo di 10–20 bambini. La musica non segue un bambino alla volta: ascolta tutto il gruppo insieme.</p>
+  <ul class="map">
+    <li><div class="ico" style="background:#ffc94a22">🙌</div><div><b>Braccia in alto</b><small>Più bambini alzano le braccia, più la musica si apre: entrano i campanelli, sempre più acuti e fitti. Se le alzano quasi tutti, arriva una cascata di note.</small></div></li>
+    <li><div class="ico" style="background:#7fb8ff22">🐢</div><div><b>Tutti giù, accucciati</b><small>Più bambini si accucciano, più la musica diventa bassa, piano e misteriosa. Se sono quasi tutti giù resta solo un battito di cuore.</small></div></li>
+    <li><div class="ico" style="background:#ff6b4a22">🎉</div><div><b>…e poi tutti su!</b><small>Se il gruppo si rialza di colpo dopo essere stato accucciato, esplode un grande «tadaa» e cambia l'accordo.</small></div></li>
+    <li><div class="ico" style="background:#35d0c022">💃</div><div><b>Quanto si muove il gruppo</b><small>Più il gruppo si muove, più entrano tamburo e maracas e il tempo accelera. Fermi come statue, il ritmo si spegne.</small></div></li>
+  </ul>
+  <div class="tips"><b>Come mettere l'iPhone.</b> In orizzontale, appoggiato in alto (su un mobile o un treppiede) a 3–5 metri, in modo che si vedano tutti i bambini dalla testa ai piedi. Più bambini sono coperti da altri, meno ne vede. Per un suono più forte collega una cassa Bluetooth.</div>
+  <label>Fotocamera</label>
+  <div class="seg" id="facing"><button type="button" data-f="environment" aria-pressed="true">Posteriore</button><button type="button" data-f="user" aria-pressed="false">Frontale</button></div>
+  <button class="go" id="start" type="button">Inizia a suonare</button>
+  <button class="go alt" id="demo" type="button">Prova i suoni senza fotocamera</button>
+  <div id="err"></div>
+  <p class="note">Alza il volume e controlla che l'interruttore silenzioso dell'iPhone sia spento. Le immagini vengono analizzate solo sul telefono: niente viene registrato né inviato.</p>
+</div></div>
+
+<div id="hud">
+  <div class="grp"><div class="pill"><span id="kids">—</span><span id="bpm" style="color:var(--dim)">90 bpm</span><span id="chord">Do</span></div></div>
+  <div class="grp">
+    <button class="btn" id="eye" type="button" aria-pressed="false" aria-label="Nascondi l'immagine della fotocamera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+    <button class="btn" id="mute" type="button" aria-label="Silenzia"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path id="wave" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></button>
+    <button class="btn" id="back" type="button" aria-label="Torna alle impostazioni"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  </div>
+</div>
+<div id="bars">
+  <div class="bar"><div><span>🙌 Braccia su</span><span id="vUp">0%</span></div><i><b id="bUp" style="background:var(--gold)"></b></i><input id="sUp" class="simin" type="range" min="0" max="100" value="0" aria-label="Braccia su (prova)" hidden></div>
+  <div class="bar"><div><span>🐢 Accucciati</span><span id="vDn">0%</span></div><i><b id="bDn" style="background:var(--sky)"></b></i><input id="sDn" class="simin" type="range" min="0" max="100" value="0" aria-label="Accucciati (prova)" hidden></div>
+  <div class="bar"><div><span>💃 Movimento</span><span id="vEn">0%</span></div><i><b id="bEn" style="background:var(--coral)"></b></i><input id="sEn" class="simin" type="range" min="0" max="100" value="30" aria-label="Movimento (prova)" hidden></div>
+</div>
+<div id="tip" class="pill">Non vedo ancora nessuno: inquadra tutto il gruppo, dalla testa ai piedi</div>
+<div id="load"><div><div class="spin"></div><div id="loadtxt">Carico il riconoscimento del corpo…</div></div></div>
+
+<script type="module">
+{
+const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0';
+const MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task';
+const MAX_KIDS = 20;
+const $ = id => document.getElementById(id);
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const lerp = (a, b, k) => a + (b - a) * k;
+
+let facing = 'environment';
+try { if (localStorage.getItem('hmg-facing') === 'user') facing = 'user' } catch { }
+const setFacingUI = () => document.querySelectorAll('#facing button').forEach(b => b.setAttribute('aria-pressed', b.dataset.f === facing));
+setFacingUI();
+document.querySelectorAll('#facing button').forEach(b => b.onclick = () => { facing = b.dataset.f; setFacingUI(); try { localStorage.setItem('hmg-facing', facing) } catch { } });
+
+/* ---------- stato del gruppo ---------- */
+// up, down, energy: valori 0..1 già smussati; raw*: ultimo valore misurato
+const G = { up: 0, down: 0, energy: 0, rawUp: 0, rawDown: 0, rawEnergy: 0, kids: 0, kidsShown: 0, lastSeen: 0, downPeak: 0, downPeakT: 0, lastPop: 0, lastCascade: 0, pop: false, cascade: false, upWasLow: true };
+let people = []; // ultimo elenco di bambini visti, per il disegno
+let sim = false;
+
+/* ---------- audio ---------- */
+let ac, master, revSend, padF, padG, padOsc = [], bassG, muted = false, noiseBuf;
+const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
+const CHORDS = [ // Do, Lam, Fa, Sol
+  { n: 'Do', root: 36, tones: [48, 52, 55, 60], bell: [0, 2, 4, 7, 9] },
+  { n: 'Lam', root: 33, tones: [45, 52, 57, 60], bell: [-3, 0, 2, 4, 7] },
+  { n: 'Fa', root: 29, tones: [41, 48, 53, 57], bell: [-7, -3, 0, 2, 5] },
+  { n: 'Sol', root: 31, tones: [43, 50, 55, 59], bell: [-5, -1, 2, 4, 7] },
+];
+let chordIdx = 0, bpm = 90, step = 0, nextT = 0, timer, arp = 0;
+
+function impulse(sec) {
+  const len = ac.sampleRate * sec, b = ac.createBuffer(2, len, ac.sampleRate);
+  for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6) }
+  return b;
+}
+function initAudio() {
+  ac = new (window.AudioContext || window.webkitAudioContext)();
+  master = ac.createGain(); master.gain.value = .9;
+  const comp = ac.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 4;
+  master.connect(comp).connect(ac.destination);
+  const rev = ac.createConvolver(); rev.buffer = impulse(3.2);
+  revSend = ac.createGain(); revSend.gain.value = .35; revSend.connect(rev).connect(master);
+  noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const nd = noiseBuf.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+  // tappeto di accordi: oscillatori sempre accesi, filtrati
+  padF = ac.createBiquadFilter(); padF.type = 'lowpass'; padF.frequency.value = 900; padF.Q.value = .7;
+  padG = ac.createGain(); padG.gain.value = 0;
+  padF.connect(padG); padG.connect(master); padG.connect(revSend);
+  CHORDS[0].tones.forEach((m, i) => {
+    [-6, 6].forEach(det => { const o = ac.createOscillator(); o.type = i === 0 ? 'triangle' : 'sawtooth'; o.frequency.value = mtof(m); o.detune.value = det; const g = ac.createGain(); g.gain.value = .07; o.connect(g).connect(padF); o.start(); padOsc.push({ o, i }) });
+  });
+  bassG = ac.createGain(); bassG.gain.value = .5; bassG.connect(master);
+}
+function setChord(i, t) {
+  chordIdx = i; const c = CHORDS[i];
+  padOsc.forEach(({ o, i: k }) => o.frequency.setTargetAtTime(mtof(c.tones[k]), t, .08));
+}
+function bell(m, t, vel, pan = 0) {
+  const o = ac.createOscillator(), o2 = ac.createOscillator(), g = ac.createGain(), p = ac.createStereoPanner ? ac.createStereoPanner() : null;
+  o.type = 'sine'; o2.type = 'sine'; o.frequency.value = mtof(m); o2.frequency.value = mtof(m) * 4.01;
+  const g2 = ac.createGain(); g2.gain.value = .18;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.22 * vel, t + .006); g.gain.exponentialRampToValueAtTime(.0008, t + 1.6);
+  o.connect(g); o2.connect(g2).connect(g);
+  let out = g; if (p) { p.pan.value = clamp(pan, -1, 1); g.connect(p); out = p }
+  out.connect(master); out.connect(revSend);
+  o.start(t); o2.start(t); o.stop(t + 1.7); o2.stop(t + 1.7);
+}
+function bass(m, t, vel, len) {
+  const o = ac.createOscillator(), g = ac.createGain(); o.type = 'triangle'; o.frequency.value = mtof(m);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.5 * vel, t + .02); g.gain.setTargetAtTime(0, t + len * .7, .08);
+  o.connect(g).connect(bassG); o.start(t); o.stop(t + len + .5);
+}
+function kick(t, vel) {
+  const o = ac.createOscillator(), g = ac.createGain(); o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(42, t + .14);
+  g.gain.setValueAtTime(.7 * vel, t); g.gain.exponentialRampToValueAtTime(.001, t + .3);
+  o.connect(g).connect(master); o.start(t); o.stop(t + .32);
+}
+function noise(t, vel, len, type, freq, q = 1, toRev = false) {
+  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  s.buffer = noiseBuf; f.type = type; f.frequency.value = freq; f.Q.value = q;
+  g.gain.setValueAtTime(vel, t); g.gain.exponentialRampToValueAtTime(.001, t + len);
+  s.connect(f).connect(g).connect(master); if (toRev) g.connect(revSend);
+  s.start(t, Math.random() * .5); s.stop(t + len + .02);
+}
+const shaker = (t, vel) => noise(t, .12 * vel, .06, 'highpass', 6000);
+const tamb = (t, vel) => { noise(t, .16 * vel, .12, 'bandpass', 7500, 2); noise(t + .012, .08 * vel, .08, 'bandpass', 9000, 2) };
+function tadaa(t) { // il gruppo si rialza di colpo
+  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  s.buffer = noiseBuf; f.type = 'bandpass'; f.Q.value = 3; f.frequency.setValueAtTime(300, t); f.frequency.exponentialRampToValueAtTime(6000, t + .5);
+  g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.25, t + .45); g.gain.exponentialRampToValueAtTime(.001, t + .7);
+  s.connect(f).connect(g).connect(master); g.connect(revSend); s.start(t); s.stop(t + .75);
+  const c = CHORDS[chordIdx]; const T = t + .5;
+  kick(T, 1); noise(T, .3, 1.6, 'highpass', 4000, .5, true);
+  c.tones.forEach((m, i) => { bell(m + 24, T + i * .03, .9, (i - 1.5) * .4); bell(m + 12, T + i * .03, .6, 0) });
+}
+function cascade(t) { // quasi tutti con le braccia in alto
+  const c = CHORDS[chordIdx];
+  for (let i = 0; i < 10; i++) { const d = c.bell[(9 - i) % 5] + 84 - Math.floor(i / 5) * 12; bell(d, t + i * .07, .7 - i * .04, Math.sin(i) * .8) }
+}
+
+function playStep(s, t) {
+  const sd = 60 / bpm / 4, up = G.up, dn = G.down, e = G.energy;
+  const bar32 = s % 32;
+  // ogni due battute cambia accordo; se il gruppo è quasi tutto giù resta su Lam, più misterioso
+  if (bar32 === 0) { const ni = dn > .6 ? 1 : (chordIdx + 1) % 4; if (ni !== chordIdx) setChord(ni, t) }
+  if (G.pop) { G.pop = false; setChord((chordIdx + 1) % 4, t); tadaa(t) }
+  if (G.cascade) { G.cascade = false; cascade(t) }
+  // tappeto: si apre con le braccia, si scurisce e si abbassa con gli accucciati
+  const cut = 350 + 3800 * Math.pow(up, 1.3) + 600 * e - 250 * dn;
+  padF.frequency.setTargetAtTime(Math.max(180, cut), t, .25);
+  padG.gain.setTargetAtTime(muted ? 0 : (.55 + .35 * up) * (1 - .55 * dn), t, .3);
+  revSend.gain.setTargetAtTime(.3 + .35 * up + .2 * dn, t, .4);
+  const c = CHORDS[chordIdx], beat = s % 4 === 0;
+  // basso
+  if (s % 8 === 0) bass(c.root + (dn > .5 ? 0 : 12), t, .6 + .4 * dn, sd * 7);
+  // battito di cuore quando il gruppo è giù
+  if (dn > .45 && s % 16 === 0) { kick(t, .35 + .3 * dn); kick(t + sd * 1.2, .25 + .2 * dn) }
+  // batteria secondo il movimento (se non sono quasi tutti giù)
+  if (dn < .7) {
+    if (e > .12 && s % 8 === 0) kick(t, .5 + .4 * e);
+    if (e > .45 && s % 16 === 10) kick(t, .4);
+    if (e > .25 && s % 2 === 0) shaker(t, s % 4 === 2 ? 1 : .6);
+    if (e > .6 && s % 2 === 1) shaker(t, .45);
+    if (e > .4 && s % 8 === 4) tamb(t, .5 + .5 * e);
+  }
+  // campanelli: densità e altezza con le braccia alzate
+  const every = up > .7 ? 1 : up > .45 ? 2 : up > .2 ? 4 : up > .07 ? 8 : 0;
+  if (every && s % every === 0) {
+    const pat = [0, 1, 2, 3, 4, 3, 2, 1];
+    const d = c.bell[pat[arp++ % pat.length]];
+    const m = d + (up > .55 ? 84 : 72); // con più braccia su, un'ottava più in alto
+    bell(m, t, (.45 + .4 * up) * (beat ? 1 : .8), Math.sin(arp * 1.3) * .6);
+  }
+  // una nota lunga e bassa ogni tanto quando sono giù: il «mistero»
+  if (dn > .35 && s % 16 === 8) bell(c.tones[1] + 12, t, .35 * dn, -.3);
+}
+function schedule() {
+  if (!ac) return;
+  while (nextT < ac.currentTime + .35) { playStep(step, nextT); nextT += 60 / bpm / 4; step = (step + 1) % 32 }
+}
+
+/* ---------- analisi del gruppo ---------- */
+// Per ogni bambino visto: braccia in alto? accucciato? Poi percentuali sul gruppo.
+function judge(lm) {
+  const P = i => ({ x: lm[i].x, y: lm[i].y, v: lm[i].visibility ?? 1 });
+  const nose = P(0), ls = P(11), rs = P(12), lw = P(15), rw = P(16), lh = P(23), rh = P(24), lk = P(25), rk = P(26), la = P(27), ra = P(28);
+  const shY = (ls.y + rs.y) / 2, hipY = (lh.y + rh.y) / 2;
+  const torso = Math.max(.02, Math.hypot((ls.x + rs.x) / 2 - (lh.x + rh.x) / 2, shY - hipY));
+  // braccia: 1 se il polso è sopra la testa, .6 se è sopra la spalla
+  const headY = Math.min(nose.y, shY - torso * .35);
+  const arm = w => w.v < .3 ? 0 : w.y < headY ? 1 : w.y < shY - torso * .12 ? .6 : 0;
+  const up = (arm(lw) + arm(rw)) / 2;
+  // accucciato: ginocchia molto piegate o fianchi vicini alle caviglie
+  let down = null;
+  const legOk = (lk.v > .3 && la.v > .3) || (rk.v > .3 && ra.v > .3);
+  if (legOk) {
+    const ang = (h, k, a) => { const v1x = h.x - k.x, v1y = h.y - k.y, v2x = a.x - k.x, v2y = a.y - k.y; return Math.acos(clamp((v1x * v2x + v1y * v2y) / (Math.hypot(v1x, v1y) * Math.hypot(v2x, v2y) + 1e-6), -1, 1)) * 180 / Math.PI };
+    const knees = []; if (lk.v > .3 && la.v > .3) knees.push(ang(lh, lk, la)); if (rk.v > .3 && ra.v > .3) knees.push(ang(rh, rk, ra));
+    const knee = Math.max(...knees); // entrambe le ginocchia piegate: un affondo non conta
+    const ankY = Math.max(la.v > .3 ? la.y : 0, ra.v > .3 ? ra.y : 0);
+    const legRatio = (ankY - hipY) / torso; // in piedi un bambino ha circa 1.1–1.5
+    down = knee < 105 || legRatio < .6 ? 1 : knee < 130 && legRatio < .85 ? .5 : 0;
+  }
+  // posizione per il disegno (testa)
+  return { up, down, x: nose.x, y: nose.y, torso, lm };
+}
+function analyse(list, now) {
+  const kids = list.map(judge);
+  people = kids;
+  const n = kids.length;
+  if (n) {
+    G.lastSeen = now;
+    G.rawUp = kids.reduce((a, k) => a + k.up, 0) / n;
+    const withLegs = kids.filter(k => k.down !== null);
+    if (withLegs.length) G.rawDown = withLegs.reduce((a, k) => a + k.down, 0) / withLegs.length;
+  } else if (now - G.lastSeen > 1500) { G.rawUp = 0; G.rawDown = 0 }
+  G.kids = n;
+}
+// movimento: differenza tra fotogrammi su un'immagine piccolissima, funziona anche se qualche bambino non viene riconosciuto
+const mc = document.createElement('canvas'); mc.width = 64; mc.height = 48;
+const mx = mc.getContext('2d', { willReadFrequently: true });
+let prevPix = null, motionScale = 6;
+function motion(video) {
+  mx.drawImage(video, 0, 0, 64, 48);
+  const d = mx.getImageData(0, 0, 64, 48).data;
+  const g = new Uint8Array(64 * 48);
+  for (let i = 0; i < g.length; i++) g[i] = (d[i * 4] * 3 + d[i * 4 + 1] * 6 + d[i * 4 + 2]) / 10;
+  let m = 0;
+  if (prevPix) { let s = 0, c = 0; for (let i = 0; i < g.length; i++) { const v = Math.abs(g[i] - prevPix[i]); if (v > 10) { s += v; c++ } } m = c / g.length }
+  prevPix = g;
+  return clamp(m * motionScale); // frazione dell'immagine che si muove, amplificata
+}
+function updateGroup(dt, now) {
+  const k = clamp(dt * 2.5), ke = clamp(dt * 3);
+  G.up = lerp(G.up, G.rawUp, k);
+  G.down = lerp(G.down, G.rawDown, k);
+  G.energy = lerp(G.energy, G.rawEnergy, ke);
+  G.kidsShown = lerp(G.kidsShown, G.kids, clamp(dt * 1.5));
+  // «tutti su!»: dopo che almeno metà gruppo era giù, si rialzano in fretta
+  if (G.down > G.downPeak || now - G.downPeakT > 2500) { G.downPeak = G.down; G.downPeakT = now }
+  if (G.downPeak > .45 && G.rawDown < .15 && G.down < .35 && now - G.lastPop > 3000) { G.pop = true; G.lastPop = now; G.downPeak = 0 }
+  // cascata quando quasi tutti alzano le braccia
+  if (G.up < .4) G.upWasLow = true;
+  if (G.upWasLow && G.up > .65 && now - G.lastCascade > 3000) { G.cascade = true; G.lastCascade = now; G.upWasLow = false }
+}
+
+/* ---------- visione ---------- */
+let landmarker, stream, video = $('cam'), cv = $('cv'), cx = cv.getContext('2d'), running = false, lastFrame = 0, hideCam = false;
+const sparks = [];
+async function loadModel() {
+  const { FilesetResolver, PoseLandmarker } = await import(MP + '/vision_bundle.mjs');
+  const fs = await FilesetResolver.forVisionTasks(MP + '/wasm');
+  const opts = d => ({ baseOptions: { modelAssetPath: MODEL, delegate: d }, runningMode: 'IMAGE', numPoses: 8, minPoseDetectionConfidence: .4, minPosePresenceConfidence: .4, minTrackingConfidence: .4 });
+  try { return await PoseLandmarker.createFromOptions(fs, opts('GPU')) }
+  catch { return await PoseLandmarker.createFromOptions(fs, opts('CPU')) }
+}
+async function openCam() {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } } });
+  video.srcObject = stream; await video.play();
+}
+
+/* Il riconoscimento trova bene i corpi solo se sono abbastanza grandi nell'immagine.
+   Per un gruppo dividiamo l'inquadratura in 6 riquadri che si sovrappongono un po',
+   ne analizziamo uno per fotogramma (così la musica non si inceppa) e poi uniamo
+   i risultati, togliendo i bambini visti due volte nelle zone di sovrapposizione. */
+const TILES_C = 3, TILES_R = 2, OVER = .15;
+const tc = document.createElement('canvas'), tx = tc.getContext('2d');
+let tileIdx = 0, tileAcc = [];
+function scanTile(now) {
+  const W = video.videoWidth, H = video.videoHeight; if (!W) return;
+  const c = tileIdx % TILES_C, r = Math.floor(tileIdx / TILES_C), tw = W / TILES_C, th = H / TILES_R;
+  const x0 = Math.max(0, c * tw - tw * OVER), y0 = Math.max(0, r * th - th * OVER), x1 = Math.min(W, (c + 1) * tw + tw * OVER), y1 = Math.min(H, (r + 1) * th + th * OVER);
+  const cw = Math.round(x1 - x0), ch = Math.round(y1 - y0);
+  if (tc.width !== cw || tc.height !== ch) { tc.width = cw; tc.height = ch }
+  tx.drawImage(video, x0, y0, cw, ch, 0, 0, cw, ch);
+  try {
+    const res = landmarker.detect(tc);
+    (res.landmarks || []).forEach(L => tileAcc.push(L.map(p => ({ x: (x0 + p.x * cw) / W, y: (y0 + p.y * ch) / H, visibility: p.visibility }))));
+  } catch { }
+  tileIdx = (tileIdx + 1) % (TILES_C * TILES_R);
+  if (tileIdx === 0) { analyse(dedupe(tileAcc, W / H), now); tileAcc = [] }
+}
+function dedupe(list, aspect) {
+  const info = L => {
+    const sx = (L[11].x + L[12].x) / 2 * aspect, sy = (L[11].y + L[12].y) / 2, hx = (L[23].x + L[24].x) / 2 * aspect, hy = (L[23].y + L[24].y) / 2;
+    const vis = L.reduce((a, p) => a + (p.visibility ?? 1), 0) / L.length;
+    return { L, sx, sy, hx, hy, torso: Math.max(.01, Math.hypot(sx - hx, sy - hy)), vis };
+  };
+  const all = list.map(info).sort((a, b) => b.vis - a.vis), keep = [];
+  all.forEach(a => {
+    if (!keep.some(b => Math.hypot(a.sx - b.sx, a.sy - b.sy) < .5 * Math.max(a.torso, b.torso) || Math.hypot(a.hx - b.hx, a.hy - b.hy) < .5 * Math.max(a.torso, b.torso))) keep.push(a);
+  });
+  return keep.slice(0, MAX_KIDS).map(k => k.L);
+}
+
+function frame() {
+  if (!running) return;
+  const now = performance.now(), dt = Math.min(.25, (now - lastFrame) / 1000); lastFrame = now;
+  if (!sim && video.readyState >= 2) {
+    G.rawEnergy = motion(video);
+    if (landmarker) scanTile(now);
+  }
+  if (sim) { G.rawUp = $('sUp').value / 100; G.rawDown = $('sDn').value / 100; G.rawEnergy = $('sEn').value / 100; G.kids = 0; people = [] }
+  updateGroup(dt, now);
+  bpm = Math.round(lerp(bpm, 80 + G.energy * 45 - G.down * 15, .02));
+  draw(now);
+  requestAnimationFrame(frame);
+}
+
+function draw(now) {
+  const W = cv.clientWidth, H = cv.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
+  if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr) }
+  cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  // sfondo: caldo con le braccia su, blu profondo con gli accucciati
+  const hue = lerp(lerp(265, 35, G.up), 220, G.down), light = 9 + G.up * 10 - G.down * 4;
+  cx.fillStyle = `hsl(${hue} 45% ${light}%)`; cx.fillRect(0, 0, W, H);
+  // immagine della fotocamera adattata allo schermo (solo a schermo, mai salvata)
+  const vw = video.videoWidth || 16, vh = video.videoHeight || 9, sc = Math.max(W / vw, H / vh), ox = (W - vw * sc) / 2, oy = (H - vh * sc) / 2;
+  const mir = facing === 'user';
+  const X = x => mir ? W - (ox + x * vw * sc) : ox + x * vw * sc, Y = y => oy + y * vh * sc;
+  if (!sim && !hideCam && video.readyState >= 2) {
+    cx.save(); cx.globalAlpha = .4; if (mir) { cx.translate(W, 0); cx.scale(-1, 1) }
+    cx.drawImage(video, ox, oy, vw * sc, vh * sc); cx.restore();
+  }
+  // un'onda per il ritmo
+  const beatPh = ((step % 4) / 4);
+  cx.strokeStyle = `rgba(255,255,255,${.06 + G.energy * .18})`; cx.lineWidth = 3;
+  cx.beginPath(); cx.arc(W / 2, H / 2, Math.min(W, H) * (.25 + beatPh * .3), 0, 7); cx.stroke();
+  // ogni bambino: una figura luminosa, oro con le braccia su, azzurra se accucciato
+  people.forEach(k => {
+    const L = k.lm, c = k.up > .5 ? '#ffc94a' : k.down === 1 ? '#7fb8ff' : '#f4eee6';
+    const P = i => [X(L[i].x), Y(L[i].y)], vis = i => (L[i].visibility ?? 1) > .3;
+    cx.strokeStyle = c; cx.lineWidth = 4; cx.lineCap = 'round'; cx.globalAlpha = .85;
+    [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]].forEach(([a, b]) => {
+      if (!vis(a) || !vis(b)) return; const [x1, y1] = P(a), [x2, y2] = P(b); cx.beginPath(); cx.moveTo(x1, y1); cx.lineTo(x2, y2); cx.stroke();
+    });
+    const [hx, hy] = P(0), r = Math.max(8, k.torso * vh * sc * .28);
+    cx.fillStyle = c; cx.beginPath(); cx.arc(hx, hy, r, 0, 7); cx.fill(); cx.globalAlpha = 1;
+    if (k.up > .5 && Math.random() < .25) [15, 16].forEach(i => { if (vis(i)) { const [x, y] = P(i); sparks.push({ x, y, vx: (Math.random() - .5) * 60, vy: -40 - Math.random() * 60, t: now, c: '#ffc94a' }) } });
+  });
+  // scintille dalle mani alzate (e dalla cascata)
+  if (sim && G.up > .1 && Math.random() < G.up) sparks.push({ x: Math.random() * W, y: H * .7, vx: (Math.random() - .5) * 60, vy: -60 - Math.random() * 80, t: now, c: '#ffc94a' });
+  for (let i = sparks.length - 1; i >= 0; i--) {
+    const s = sparks[i], a = (now - s.t) / 1400; if (a > 1) { sparks.splice(i, 1); continue }
+    const t = (now - s.t) / 1000; cx.fillStyle = s.c; cx.globalAlpha = 1 - a;
+    cx.beginPath(); cx.arc(s.x + s.vx * t, s.y + s.vy * t, 4, 0, 7); cx.fill(); cx.globalAlpha = 1;
+  }
+  if (sparks.length > 300) sparks.splice(0, sparks.length - 300);
+  // lampo al «tutti su!»
+  const pa = (now - G.lastPop) / 900; if (G.lastPop && pa < 1) { cx.fillStyle = `rgba(255,201,74,${.45 * (1 - pa)})`; cx.fillRect(0, 0, W, H) }
+  // barre e testi
+  const pc = v => Math.round(v * 100) + '%';
+  $('vUp').textContent = pc(G.up); $('bUp').style.width = pc(G.up);
+  $('vDn').textContent = pc(G.down); $('bDn').style.width = pc(G.down);
+  $('vEn').textContent = pc(G.energy); $('bEn').style.width = pc(G.energy);
+  const nk = Math.round(G.kidsShown);
+  $('kids').textContent = sim ? 'Prova' : nk === 1 ? 'Vedo 1 bambino' : `Vedo ${nk} bambini`;
+  $('bpm').textContent = bpm + ' bpm'; $('chord').textContent = CHORDS[chordIdx].n;
+  $('tip').style.display = !sim && landmarker && now - G.lastSeen > 3000 ? 'flex' : 'none';
+}
+
+/* ---------- avvio ---------- */
+let wake;
+async function keepAwake() { try { wake = await navigator.wakeLock?.request('screen') } catch { } }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && running) { keepAwake(); ac?.resume() } });
+
+function go() {
+  $('intro').style.display = 'none'; $('hud').style.display = 'flex'; $('bars').style.display = 'grid';
+  document.querySelectorAll('.simin').forEach(i => i.hidden = !sim); $('eye').style.display = sim ? 'none' : '';
+  Object.assign(G, { up: 0, down: 0, energy: 0, rawUp: 0, rawDown: 0, rawEnergy: 0, lastSeen: performance.now(), downPeak: 0, upWasLow: true });
+  running = true; lastFrame = performance.now(); nextT = ac.currentTime + .1; step = 0; setChord(0, ac.currentTime);
+  clearInterval(timer); timer = setInterval(schedule, 25);
+  keepAwake(); requestAnimationFrame(frame);
+}
+async function unlockAudio() { if (!ac) initAudio(); await ac.resume(); bell(79, ac.currentTime + .02, .6) } // sblocca l'audio su iOS
+$('start').onclick = async () => {
+  $('err').textContent = '';
+  if (!navigator.mediaDevices?.getUserMedia) { $('err').textContent = 'Questo browser non dà accesso alla fotocamera. Apri la pagina in Safari da un indirizzo https.'; return }
+  $('start').disabled = true;
+  try {
+    await unlockAudio(); sim = false;
+    $('load').style.display = 'grid'; $('loadtxt').textContent = 'Apro la fotocamera…';
+    await openCam();
+    if (!landmarker) { $('loadtxt').textContent = 'Carico il riconoscimento del corpo… (la prima volta ~10 MB)'; landmarker = await loadModel() }
+    $('load').style.display = 'none'; go();
+  } catch (e) {
+    $('load').style.display = 'none';
+    const msg = String(e && (e.name || e.message) || e);
+    $('err').textContent = /NotAllowed|Permission/i.test(msg)
+      ? 'Accesso alla fotocamera negato. Vai in Impostazioni > Safari > Fotocamera e scegli "Chiedi" o "Consenti", poi riprova.'
+      : 'Qualcosa non ha funzionato: ' + (e.message || msg) + '\nControlla la connessione e riprova.';
+  }
+  $('start').disabled = false;
+};
+$('demo').onclick = async () => { await unlockAudio(); sim = true; go() };
+$('back').onclick = () => { running = false; clearInterval(timer); padG?.gain.setTargetAtTime(0, ac.currentTime, .1); stream?.getTracks().forEach(t => t.stop()); stream = null; prevPix = null; wake?.release?.(); $('hud').style.display = 'none'; $('bars').style.display = 'none'; $('tip').style.display = 'none'; $('intro').style.display = 'block' };
+$('eye').onclick = () => { hideCam = !hideCam; $('eye').setAttribute('aria-pressed', hideCam); $('eye').setAttribute('aria-label', hideCam ? "Mostra l'immagine della fotocamera" : "Nascondi l'immagine della fotocamera") };
+$('mute').onclick = () => { muted = !muted; master.gain.setTargetAtTime(muted ? 0 : .9, ac.currentTime, .05); $('wave').style.display = muted ? 'none' : ''; $('mute').setAttribute('aria-label', muted ? 'Riattiva audio' : 'Silenzia') };
+
+// hook per i test automatici
+window.__hmg = { G, judge, analyse, updateGroup, playStep: s => playStep(s, ac.currentTime + .01), get people() { return people } };
+}
+</script>
+</body>
+</html>
