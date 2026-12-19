@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Humanmusic">
+<meta name="theme-color" content="#14101f">
+<title>Humanmusic</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#14101f;--ink:#f4eee6;--dim:#a99fb8;--coral:#ff6b4a;--teal:#35d0c0;--gold:#ffc94a;--panel:rgba(20,16,31,.78)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow:hidden;overscroll-behavior:none}
+#stage{position:fixed;inset:0}
+video{display:none}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+h1{font:800 clamp(34px,10vw,60px)/1.0 Syne,system-ui,sans-serif;margin:0 0 12px;letter-spacing:-.02em}
+h1 span{color:var(--coral)}
+#intro{position:fixed;inset:0;overflow-y:auto;padding:calc(env(safe-area-inset-top) + 28px) 22px calc(env(safe-area-inset-bottom) + 28px);background:radial-gradient(120% 70% at 80% 0%,#3a1d3f 0%,var(--bg) 60%);z-index:5}
+#intro .wrap{max-width:520px;margin:0 auto}
+#intro p{color:var(--dim);margin:0 0 20px;font-size:17px}
+.map{list-style:none;padding:0;margin:0 0 24px;display:grid;gap:10px}
+.map li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;align-items:center;background:rgba(255,255,255,.05);border-radius:14px;padding:10px 12px}
+.map b{display:block;font-weight:600}
+.map small{color:var(--dim);font-size:14px}
+.ico{width:44px;height:44px;border-radius:12px;display:grid;place-items:center}
+label{display:block;font-weight:600;font-size:14px;color:var(--dim);margin:0 0 6px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-bottom:14px}
+select{width:100%;font:inherit;font-size:16px;color:var(--ink);background:#251d35;border:1px solid #3d3352;border-radius:12px;padding:11px 12px;min-height:46px;appearance:none}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:#251d35;border-radius:12px;padding:4px;margin-bottom:22px}
+.seg button{font:inherit;font-weight:600;border:0;border-radius:9px;min-height:42px;background:transparent;color:var(--dim)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.go{width:100%;font:700 19px Syne,system-ui,sans-serif;border:0;border-radius:16px;min-height:58px;background:var(--coral);color:#1b0d08}
+.go:disabled{opacity:.6}
+button:focus-visible,select:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.note{font-size:13px;color:var(--dim);margin-top:14px}
+#err{color:var(--gold);font-weight:600;margin-top:14px;white-space:pre-line}
+#hud{position:fixed;left:0;right:0;top:0;display:none;justify-content:space-between;align-items:flex-start;gap:8px;padding:calc(env(safe-area-inset-top) + 10px) 12px 0;z-index:3;pointer-events:none}
+#hud .grp{display:flex;gap:8px;pointer-events:auto}
+.pill{background:var(--panel);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-radius:999px;padding:8px 14px;font-size:14px;display:flex;align-items:center;gap:10px}
+.btn{width:46px;height:46px;border-radius:50%;border:0;background:var(--panel);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:var(--ink);display:grid;place-items:center}
+.btn svg{width:22px;height:22px}
+.meter{width:70px;height:6px;border-radius:3px;background:rgba(255,255,255,.15);overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--teal),var(--gold),var(--coral))}
+#tip{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 18px);transform:translateX(-50%);z-index:3;display:none;text-align:center;max-width:90vw}
+#load{position:fixed;inset:0;display:none;place-items:center;z-index:6;background:rgba(20,16,31,.85);text-align:center;padding:20px}
+.spin{width:46px;height:46px;border-radius:50%;border:4px solid rgba(255,255,255,.15);border-top-color:var(--coral);margin:0 auto 14px;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+</style>
+</head>
+<body>
+<div id="stage"><video id="cam" playsinline muted autoplay></video><canvas id="cv"></canvas></div>
+
+<div id="intro"><div class="wrap">
+  <h1>Human<span>music</span></h1>
+  <p>Mettiti davanti all'iPhone a figura intera, a 2 o 3 metri. Il tuo corpo diventa lo strumento.</p>
+  <ul class="map" id="map"></ul>
+  <div class="row">
+    <div><label for="scale">Scala</label><select id="scale"></select></div>
+    <div><label for="sound">Suono</label><select id="sound"></select></div>
+  </div>
+  <label>Fotocamera</label>
+  <div class="seg" id="facing"><button type="button" data-f="user" aria-pressed="true">Frontale</button><button type="button" data-f="environment" aria-pressed="false">Posteriore</button></div>
+  <button class="go" id="start" type="button">Inizia a suonare</button>
+  <div id="err"></div>
+  <p class="note">Alza il volume. Se non senti nulla, controlla che l'interruttore silenzioso dell'iPhone sia spento. Le immagini restano sul telefono: niente viene inviato.</p>
+</div></div>
+
+<div id="hud">
+  <div class="grp"><div class="pill"><span id="bpm">90 bpm</span><div class="meter"><i id="en"></i></div><span id="chord">I</span></div></div>
+  <div class="grp">
+    <button class="btn" id="flip" type="button" aria-label="Cambia fotocamera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><path d="M9 13a3 3 0 0 1 5-2.2M15 13a3 3 0 0 1-5 2.2"/><path d="M14 9v2h2M10 17v-2H8"/></svg></button>
+    <button class="btn" id="mute" type="button" aria-label="Silenzia"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path id="wave" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></button>
+    <button class="btn" id="back" type="button" aria-label="Impostazioni"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  </div>
+</div>
+<div id="tip" class="pill">Entra nell'inquadratura a figura intera</div>
+<div id="load"><div><div class="spin"></div><div id="loadtxt">Carico il riconoscimento del corpo…</div></div></div>
+
+<script type="module">
+{
+const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0';
+const MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task';
+const $ = id => document.getElementById(id);
+
+/* ---------- testi della schermata iniziale ---------- */
+const MAPPING = [
+  ['#ff6b4a', 'Mano destra', 'Più in alto la alzi, più acuta è la melodia. Muovila per suonare.'],
+  ['#35d0c0', 'Mano sinistra', 'Suona una seconda voce, più grave.'],
+  ['#ffc94a', 'Passo a destra o a sinistra', 'Cambia l\'accordo di sottofondo.'],
+  ['#b28cff', 'Braccia aperte', 'Il suono si apre e diventa più brillante.'],
+  ['#ff9ec7', 'Energia del corpo', 'Più ti muovi, più entra la batteria e sale il tempo. Salta per un colpo di piatto.'],
+];
+$('map').innerHTML = MAPPING.map(([c, t, d]) => `<li><div class="ico" style="background:${c}22"><svg width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="${c}"/></svg></div><div><b>${t}</b><small>${d}</small></div></li>`).join('');
+
+const SCALES = {
+  'Pentatonica maggiore': [0, 2, 4, 7, 9],
+  'Pentatonica minore': [0, 3, 5, 7, 10],
+  'Blues': [0, 3, 5, 6, 7, 10],
+  'Dorica': [0, 2, 3, 5, 7, 9, 10],
+  'Giapponese (in)': [0, 1, 5, 7, 8],
+};
+const SOUNDS = ['Cristallo', 'Marimba', 'Synth caldo'];
+$('scale').innerHTML = Object.keys(SCALES).map(k => `<option>${k}</option>`).join('');
+$('sound').innerHTML = SOUNDS.map(k => `<option>${k}</option>`).join('');
+const prefs = (() => { try { return JSON.parse(localStorage.getItem('hm') || '{}') } catch { return {} } })();
+if (prefs.scale in SCALES) $('scale').value = prefs.scale;
+if (SOUNDS.includes(prefs.sound)) $('sound').value = prefs.sound;
+let facing = prefs.facing === 'environment' ? 'environment' : 'user';
+const setFacingUI = () => document.querySelectorAll('#facing button').forEach(b => b.setAttribute('aria-pressed', b.dataset.f === facing));
+setFacingUI();
+document.querySelectorAll('#facing button').forEach(b => b.onclick = () => { facing = b.dataset.f; setFacingUI(); save() });
+const save = () => { try { localStorage.setItem('hm', JSON.stringify({ scale: $('scale').value, sound: $('sound').value, facing })) } catch { } };
+$('scale').onchange = $('sound').onchange = save;
+
+/* ---------- audio ---------- */
+let ac, master, revSend, dlySend, padBus, padFilter, padOscs = [], muted = false;
+const midiHz = m => 440 * 2 ** ((m - 69) / 12);
+
+function impulse(sec) {
+  const n = ac.sampleRate * sec, b = ac.createBuffer(2, n, ac.sampleRate);
+  for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2.5 }
+  return b;
+}
+let noiseBuf;
+function initAudio() {
+  ac = new (window.AudioContext || window.webkitAudioContext)();
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback' } catch { }
+  const comp = ac.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4;
+  master = ac.createGain(); master.gain.value = .9; master.connect(comp); comp.connect(ac.destination);
+  const rev = ac.createConvolver(); rev.buffer = impulse(3);
+  revSend = ac.createGain(); revSend.gain.value = .25; revSend.connect(rev); rev.connect(master);
+  const dly = ac.createDelay(1), fb = ac.createGain(), dlyOut = ac.createGain();
+  dlySend = ac.createGain(); dlySend.gain.value = .22; fb.gain.value = .35; dlyOut.gain.value = .6;
+  dlySend.connect(dly); dly.connect(fb); fb.connect(dly); dly.connect(dlyOut); dlyOut.connect(master); dlyOut.connect(revSend);
+  dly.delayTime.value = .5;
+  dlySend._dly = dly;
+  noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+  const nd = noiseBuf.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+  // pad: 3 note x 2 oscillatori leggermente scordati
+  padFilter = ac.createBiquadFilter(); padFilter.type = 'lowpass'; padFilter.frequency.value = 600; padFilter.Q.value = 2;
+  padBus = ac.createGain(); padBus.gain.value = 0;
+  padFilter.connect(padBus); padBus.connect(master); padBus.connect(revSend);
+  for (let i = 0; i < 6; i++) {
+    const o = ac.createOscillator(); o.type = 'sawtooth'; o.detune.value = i % 2 ? 9 : -9;
+    const g = ac.createGain(); g.gain.value = .05; o.connect(g); g.connect(padFilter); o.start(); padOscs.push(o);
+  }
+}
+function out(node, pan, wet = 1) {
+  const p = ac.createStereoPanner ? ac.createStereoPanner() : ac.createGain();
+  if (p.pan) p.pan.value = Math.max(-1, Math.min(1, pan));
+  node.connect(p); p.connect(master);
+  const s = ac.createGain(); s.gain.value = wet; p.connect(s); s.connect(revSend); s.connect(dlySend);
+  return p;
+}
+function voice(midi, t, vel, pan, sound) {
+  const f = midiHz(midi), g = ac.createGain(); g.gain.value = 0;
+  const v = Math.min(1, vel) * .32;
+  const osc = (type, freq, amp = 1) => { const o = ac.createOscillator(); o.type = type; o.frequency.value = freq; const a = ac.createGain(); a.gain.value = amp; o.connect(a); a.connect(g); o.start(t); return o };
+  let end;
+  if (sound === 'Marimba') {
+    const o1 = osc('sine', f), o2 = osc('sine', f * 4, .25), o3 = osc('sine', f * 10, .06);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v * 1.3, t + .004); g.gain.exponentialRampToValueAtTime(.0008, t + .9);
+    end = t + 1; [o1, o2, o3].forEach(o => o.stop(end));
+  } else if (sound === 'Synth caldo') {
+    const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 6;
+    lp.frequency.setValueAtTime(f * 8, t); lp.frequency.exponentialRampToValueAtTime(f * 1.5, t + .5);
+    const o1 = ac.createOscillator(), o2 = ac.createOscillator(); o1.type = o2.type = 'sawtooth';
+    o1.frequency.value = f; o2.frequency.value = f; o2.detune.value = 12;
+    o1.connect(lp); o2.connect(lp); lp.connect(g); o1.start(t); o2.start(t);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v * .7, t + .015); g.gain.exponentialRampToValueAtTime(.0008, t + 1.1);
+    end = t + 1.2; o1.stop(end); o2.stop(end);
+  } else {
+    const o1 = osc('triangle', f), o2 = osc('sine', f * 2, .35), o3 = osc('sine', f * 3.01, .08);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .008); g.gain.exponentialRampToValueAtTime(.0008, t + 1.6);
+    end = t + 1.7; [o1, o2, o3].forEach(o => o.stop(end));
+  }
+  out(g, pan, .9);
+}
+function noise(t, dur) { const s = ac.createBufferSource(); s.buffer = noiseBuf; s.start(t, Math.random() * .5); s.stop(t + dur); return s }
+function kick(t, v) {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(42, t + .12);
+  g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + .35);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t + .4);
+}
+function hat(t, v, open) {
+  const s = noise(t, open ? .3 : .06), hp = ac.createBiquadFilter(), g = ac.createGain();
+  hp.type = 'highpass'; hp.frequency.value = 7500;
+  g.gain.setValueAtTime(v * .35, t); g.gain.exponentialRampToValueAtTime(.001, t + (open ? .28 : .05));
+  s.connect(hp); hp.connect(g); out(g, .25, .15);
+}
+function snare(t, v) {
+  const s = noise(t, .2), bp = ac.createBiquadFilter(), g = ac.createGain();
+  bp.type = 'bandpass'; bp.frequency.value = 1800; bp.Q.value = .8;
+  g.gain.setValueAtTime(v * .55, t); g.gain.exponentialRampToValueAtTime(.001, t + .18);
+  s.connect(bp); bp.connect(g); out(g, -.1, .5);
+  const o = ac.createOscillator(), og = ac.createGain(); o.type = 'triangle'; o.frequency.value = 185;
+  og.gain.setValueAtTime(v * .4, t); og.gain.exponentialRampToValueAtTime(.001, t + .1); o.connect(og); og.connect(master); o.start(t); o.stop(t + .12);
+}
+function crash(t) {
+  const s = noise(t, 1.6), hp = ac.createBiquadFilter(), g = ac.createGain();
+  hp.type = 'highpass'; hp.frequency.value = 4000;
+  g.gain.setValueAtTime(.4, t); g.gain.exponentialRampToValueAtTime(.001, t + 1.5);
+  s.connect(hp); hp.connect(g); out(g, 0, .8); kick(t, 1);
+}
+
+/* ---------- stato del corpo (aggiornato dalla visione) ---------- */
+const S = {
+  present: false, lastSeen: 0,
+  rY: .5, lY: .5, rX: .5, lX: .5, rSpd: 0, lSpd: 0,
+  cx: .5, spread: 0, energy: 0, armsUp: 0, jump: false,
+};
+const CHORDS = [[0, 'I', [0, 4, 7]], [9, 'vi', [0, 3, 7]], [5, 'IV', [0, 4, 7]], [7, 'V', [0, 4, 7]]];
+let chordIdx = 0, chordCand = 0, chordSince = 0;
+const ROOT = 60; // Do centrale
+
+function scaleNote(pos01, octaves, base) {
+  const sc = SCALES[$('scale').value]; const n = sc.length * octaves;
+  const i = Math.max(0, Math.min(n - 1, Math.floor(pos01 * n)));
+  return base + Math.floor(i / sc.length) * 12 + sc[i % sc.length];
+}
+
+/* ---------- sequencer ---------- */
+let step = 0, nextT = 0, bpm = 90, timer, lastR = -1, lastL = -1;
+const ripples = [];
+function schedule() {
+  if (!ac) return;
+  while (nextT < ac.currentTime + .12) {
+    playStep(step, nextT);
+    nextT += 60 / bpm / 4; step = (step + 1) % 16;
+  }
+}
+function playStep(s, t) {
+  const sound = $('sound').value, now = performance.now();
+  const active = S.present && now - S.lastSeen < 600;
+  // pad: segue la presenza
+  padBus.gain.setTargetAtTime(active ? .55 : 0, t, .6);
+  padFilter.frequency.setTargetAtTime(300 + S.spread * 3200 + S.energy * 800, t, .15);
+  revSend.gain.setTargetAtTime(.2 + S.armsUp * .55, t, .3);
+  if (!active) return;
+  const [rootOff, , triad] = CHORDS[chordIdx];
+  if (s % 4 === 0) triad.forEach((iv, i) => {
+    padOscs[i * 2].frequency.setTargetAtTime(midiHz(ROOT - 12 + rootOff + iv), t, .25);
+    padOscs[i * 2 + 1].frequency.setTargetAtTime(midiHz(ROOT - 12 + rootOff + iv), t, .25);
+  });
+  // melodia mano destra: più veloce = note più fitte
+  const rate = sp => sp > 1.6 ? 1 : sp > .8 ? 2 : sp > .35 ? 4 : 0;
+  const rr = rate(S.rSpd);
+  if (rr && s % rr === 0) {
+    const n = scaleNote(1 - S.rY, 2, ROOT);
+    if (n !== lastR || rr >= 2) { voice(n, t, .45 + Math.min(.55, S.rSpd * .3), (S.rX - .5) * 1.6, sound); ripples.push({ who: 'r', t: now, n }) }
+    lastR = n;
+  }
+  const lr = rate(S.lSpd * .8);
+  if (lr && s % Math.max(2, lr) === 0) {
+    const n = scaleNote(1 - S.lY, 2, ROOT - 12);
+    voice(n, t, .35 + Math.min(.4, S.lSpd * .25), (S.lX - .5) * 1.6, sound); ripples.push({ who: 'l', t: now, n }); lastL = n;
+  }
+  // batteria a strati secondo l'energia
+  const e = S.energy;
+  if (e > .18 && s % 4 === 0) kick(t, s === 0 ? .9 : .7);
+  if (e > .3 && s % 2 === 0) hat(t, s % 4 === 2 ? .9 : .5, false);
+  if (e > .45 && (s === 4 || s === 12)) snare(t, .9);
+  if (e > .65 && s % 2 === 1) hat(t, .35, false);
+  if (e > .8 && s === 14) kick(t, .6);
+  if (S.jump) { crash(t); S.jump = false }
+}
+
+/* ---------- visione ---------- */
+let landmarker, stream, video = $('cam'), cv = $('cv'), cx = cv.getContext('2d'), running = false, lastTs = -1;
+const trails = { r: [], l: [] };
+let prev = null, hipHist = [];
+
+async function loadModel() {
+  const { FilesetResolver, PoseLandmarker } = await import(MP + '/vision_bundle.mjs');
+  const fs = await FilesetResolver.forVisionTasks(MP + '/wasm');
+  const opts = d => ({ baseOptions: { modelAssetPath: MODEL, delegate: d }, runningMode: 'VIDEO', numPoses: 1, minPoseDetectionConfidence: .5, minTrackingConfidence: .5 });
+  try { return await PoseLandmarker.createFromOptions(fs, opts('GPU')) }
+  catch { return await PoseLandmarker.createFromOptions(fs, opts('CPU')) }
+}
+async function openCam() {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: facing, width: { ideal: 640 }, height: { ideal: 480 } } });
+  video.srcObject = stream; await video.play();
+}
+const lerp = (a, b, k) => a + (b - a) * k;
+function analyse(lm, dt) {
+  // lm: 33 punti normalizzati. Se la fotocamera è frontale specchiamo x così "destra" è la tua destra.
+  const m = facing === 'user';
+  const P = i => ({ x: m ? 1 - lm[i].x : lm[i].x, y: lm[i].y, v: lm[i].visibility ?? 1 });
+  // con la fotocamera frontale specchiata, il polso destro (16) appare a destra
+  const rw = P(16), lw = P(15), rs = P(12), ls = P(11), rh = P(24), lh = P(23);
+  const shW = Math.max(.05, Math.abs(rs.x - ls.x));
+  const torso = Math.max(.08, Math.abs((rh.y + lh.y) / 2 - (rs.y + ls.y) / 2));
+  const k = Math.min(1, dt * 12);
+  // altezza mani relativa al corpo: 0 = all'altezza dei fianchi (o sotto), 1 = ben sopra la testa
+  const hipY = (rh.y + lh.y) / 2, topY = (rs.y + ls.y) / 2 - torso * 1.1;
+  const rel = y => Math.max(0, Math.min(1, (y - topY) / (hipY - topY)));
+  S.rY = lerp(S.rY, rel(rw.y), k); S.lY = lerp(S.lY, rel(lw.y), k);
+  S.rX = lerp(S.rX, rw.x, k); S.lX = lerp(S.lX, lw.x, k);
+  if (prev) {
+    const sp = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) / torso / dt; // torsi al secondo
+    const rS = rw.v > .4 ? sp(rw, prev.rw) : 0, lS = lw.v > .4 ? sp(lw, prev.lw) : 0;
+    S.rSpd = lerp(S.rSpd, rS, .35); S.lSpd = lerp(S.lSpd, lS, .35);
+    // energia: movimento medio di molti punti
+    let tot = 0; const ids = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
+    ids.forEach(i => { const a = P(i), b = prev.all[i]; tot += Math.hypot(a.x - b.x, a.y - b.y) });
+    const eNow = Math.min(1, tot / ids.length / torso / dt / 1.2);
+    S.energy = lerp(S.energy, eNow, eNow > S.energy ? .08 : .02);
+    // salto: i fianchi salgono rapidamente
+    const hy = hipY; hipHist.push([performance.now(), hy]); while (hipHist.length > 12) hipHist.shift();
+    const old = hipHist[0];
+    if (old && old[1] - hy > torso * .35 && performance.now() - (S.lastJump || 0) > 900) { S.jump = true; S.lastJump = performance.now(); hipHist = [] }
+  }
+  S.cx = lerp(S.cx, (rh.x + lh.x) / 2, k * .5);
+  S.spread = lerp(S.spread, Math.max(0, Math.min(1, (Math.abs(rw.x - lw.x) / shW - 1) / 3)), k);
+  S.armsUp = lerp(S.armsUp, rw.y < rs.y - torso * .3 && lw.y < ls.y - torso * .3 ? 1 : 0, .05);
+  // accordo: 4 zone orizzontali, con isteresi
+  const zone = Math.max(0, Math.min(3, Math.floor(S.cx * 4)));
+  if (zone !== chordCand) { chordCand = zone; chordSince = performance.now() }
+  else if (zone !== chordIdx && performance.now() - chordSince > 350) chordIdx = zone;
+  const all = []; for (let i = 0; i < 33; i++) all.push(P(i));
+  prev = { rw, lw, all };
+  return all;
+}
+
+const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28], [27, 31], [28, 32], [15, 19], [16, 20]];
+let pts = null, lastFrame = performance.now(), W = 0, H = 0, dpr = 1;
+function resize() { dpr = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; cx.setTransform(dpr, 0, 0, dpr, 0, 0) }
+addEventListener('resize', resize); resize();
+
+function frame() {
+  if (!running) return;
+  requestAnimationFrame(frame);
+  const now = performance.now(), dt = Math.max(.001, (now - lastFrame) / 1000); lastFrame = now;
+  if (video.readyState >= 2 && landmarker) {
+    const ts = Math.max(lastTs + 1, Math.round(now)); lastTs = ts;
+    let res; try { res = landmarker.detectForVideo(video, ts) } catch { }
+    if (res && res.landmarks && res.landmarks[0]) { pts = analyse(res.landmarks[0], dt); S.present = true; S.lastSeen = now }
+    else if (now - S.lastSeen > 600) { S.present = false; pts = null; prev = null; S.energy *= .95; S.rSpd *= .8; S.lSpd *= .8 }
+  }
+  draw(now);
+}
+
+// geometria "cover" del video sullo schermo
+function fit() {
+  const vw = video.videoWidth || 640, vh = video.videoHeight || 480, s = Math.max(W / vw, H / vh);
+  return { s, ox: (W - vw * s) / 2, oy: (H - vh * s) / 2, vw, vh };
+}
+function draw(now) {
+  const g = fit(), m = facing === 'user';
+  cx.fillStyle = '#14101f'; cx.fillRect(0, 0, W, H);
+  if (video.readyState >= 2) {
+    cx.save(); cx.globalAlpha = .38;
+    if (m) { cx.translate(W, 0); cx.scale(-1, 1) }
+    cx.drawImage(video, g.ox, g.oy, g.vw * g.s, g.vh * g.s); cx.restore();
+  }
+  // zone degli accordi
+  for (let z = 0; z < 4; z++) {
+    cx.fillStyle = z === chordIdx && S.present ? 'rgba(255,201,74,.10)' : 'rgba(255,255,255,.02)';
+    cx.fillRect(z * W / 4, 0, W / 4 - 1, H);
+    cx.fillStyle = z === chordIdx && S.present ? '#ffc94a' : 'rgba(255,255,255,.25)';
+    cx.font = '700 16px Syne, system-ui'; cx.textAlign = 'center';
+    cx.fillText(CHORDS[z][1], z * W / 4 + W / 8, 96);
+  }
+  const X = p => g.ox + p.x * g.vw * g.s, Y = p => g.oy + p.y * g.vh * g.s;
+  if (pts) {
+    const glow = 6 + S.energy * 18;
+    cx.lineCap = 'round'; cx.lineWidth = 5; cx.strokeStyle = '#f4eee6'; cx.shadowColor = '#ff6b4a'; cx.shadowBlur = glow;
+    cx.beginPath(); BONES.forEach(([a, b]) => { if (pts[a].v > .3 && pts[b].v > .3) { cx.moveTo(X(pts[a]), Y(pts[a])); cx.lineTo(X(pts[b]), Y(pts[b])) } }); cx.stroke();
+    cx.shadowBlur = 0;
+    const head = pts[0]; if (head.v > .3) { cx.beginPath(); cx.arc(X(head), Y(head), 18 + S.energy * 10, 0, 7); cx.stroke() }
+    [['r', 16, '#ff6b4a'], ['l', 15, '#35d0c0']].forEach(([k, i, c]) => {
+      const p = pts[i]; trails[k].push({ x: X(p), y: Y(p), t: now }); while (trails[k].length > 24) trails[k].shift();
+      cx.strokeStyle = c; cx.shadowColor = c; cx.shadowBlur = 14;
+      cx.beginPath(); trails[k].forEach((q, j) => { cx.lineWidth = j / 2; j ? cx.lineTo(q.x, q.y) : cx.moveTo(q.x, q.y) }); cx.lineWidth = 6; cx.stroke();
+      cx.fillStyle = c; cx.beginPath(); cx.arc(X(p), Y(p), 11, 0, 7); cx.fill(); cx.shadowBlur = 0;
+    });
+  } else { trails.r.length = trails.l.length = 0 }
+  // cerchi che si allargano a ogni nota
+  for (let i = ripples.length - 1; i >= 0; i--) {
+    const r = ripples[i], a = (now - r.t) / 900; if (a > 1 || !pts) { ripples.splice(i, 1); continue }
+    const p = pts[r.who === 'r' ? 16 : 15];
+    cx.strokeStyle = r.who === 'r' ? `rgba(255,107,74,${1 - a})` : `rgba(53,208,192,${1 - a})`; cx.lineWidth = 3;
+    cx.beginPath(); cx.arc(X(p), Y(p), 14 + a * 70, 0, 7); cx.stroke();
+  }
+  // HUD
+  bpm = Math.round(lerp(bpm, 78 + S.energy * 60, .02));
+  $('bpm').textContent = bpm + ' bpm'; $('en').style.width = Math.round(S.energy * 100) + '%'; $('chord').textContent = CHORDS[chordIdx][1];
+  $('tip').style.display = S.present ? 'none' : 'flex';
+  if (dlySend) dlySend._dly.delayTime.setTargetAtTime(60 / bpm * .75, ac.currentTime, .5);
+}
+
+/* ---------- avvio ---------- */
+let wake;
+async function keepAwake() { try { wake = await navigator.wakeLock?.request('screen') } catch { } }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && running) { keepAwake(); ac?.resume() } });
+
+$('start').onclick = async () => {
+  $('err').textContent = ''; save();
+  if (!navigator.mediaDevices?.getUserMedia) { $('err').textContent = 'Questo browser non dà accesso alla fotocamera. Apri la pagina in Safari da un indirizzo https.'; return }
+  $('start').disabled = true;
+  try {
+    if (!ac) initAudio();
+    await ac.resume();
+    voice(72, ac.currentTime + .02, .5, 0, $('sound').value); // sblocca l'audio su iOS e conferma che funziona
+    $('load').style.display = 'grid'; $('loadtxt').textContent = 'Apro la fotocamera…';
+    await openCam();
+    if (!landmarker) { $('loadtxt').textContent = 'Carico il riconoscimento del corpo… (la prima volta ~10 MB)'; landmarker = await loadModel() }
+    $('load').style.display = 'none'; $('intro').style.display = 'none'; $('hud').style.display = 'flex';
+    running = true; lastFrame = performance.now(); nextT = ac.currentTime + .1; step = 0;
+    clearInterval(timer); timer = setInterval(schedule, 25);
+    keepAwake(); requestAnimationFrame(frame);
+  } catch (e) {
+    $('load').style.display = 'none';
+    const msg = String(e && (e.name || e.message) || e);
+    $('err').textContent = /NotAllowed|Permission/i.test(msg)
+      ? 'Accesso alla fotocamera negato. Vai in Impostazioni > Safari > Fotocamera e scegli "Chiedi" o "Consenti", poi riprova.'
+      : 'Qualcosa non ha funzionato: ' + (e.message || msg) + '\nControlla la connessione e riprova.';
+  }
+  $('start').disabled = false;
+};
+$('back').onclick = () => { running = false; clearInterval(timer); padBus?.gain.setTargetAtTime(0, ac.currentTime, .1); stream?.getTracks().forEach(t => t.stop()); stream = null; wake?.release?.(); $('hud').style.display = 'none'; $('tip').style.display = 'none'; $('intro').style.display = 'block' };
+$('flip').onclick = async () => { facing = facing === 'user' ? 'environment' : 'user'; setFacingUI(); save(); prev = null; try { await openCam() } catch { } };
+$('mute').onclick = () => { muted = !muted; master.gain.setTargetAtTime(muted ? 0 : .9, ac.currentTime, .05); $('wave').style.display = muted ? 'none' : ''; $('mute').setAttribute('aria-label', muted ? 'Riattiva audio' : 'Silenzia') };
+
+// hook per i test automatici
+window.__hm = { S, playStep: (s) => playStep(s, ac.currentTime + .01), analyse };
+}
+</script>
+</body>
+</html>
