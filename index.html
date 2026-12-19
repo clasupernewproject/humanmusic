@@ -129,7 +129,7 @@ $('scale').onchange = $('sound').onchange = save;
 $('mode').onchange = () => { save(); renderMap() };
 
 /* ---------- audio ---------- */
-let ac, melFilter, master, revSend, dlySend, padBus, padFilter, padOscs = [], muted = false;
+let ac, melFilter, drumBus, master, revSend, dlySend, padBus, padFilter, padOscs = [], muted = false;
 const midiHz = m => 440 * 2 ** ((m - 69) / 12);
 
 function impulse(sec) {
@@ -149,6 +149,7 @@ function initAudio() {
   dlySend = ac.createGain(); dlySend.gain.value = .22; fb.gain.value = .35; dlyOut.gain.value = .6;
   dlySend.connect(dly); dly.connect(fb); fb.connect(dly); dly.connect(dlyOut); dlyOut.connect(master); dlyOut.connect(revSend);
   dly.delayTime.value = .5;
+  drumBus = ac.createGain(); drumBus.gain.value = .4; drumBus.connect(master); // percussioni più basse rispetto agli accordi
   melFilter = ac.createBiquadFilter(); melFilter.type = 'lowpass'; melFilter.frequency.value = 3000; melFilter.Q.value = 7;
   melFilter.connect(master);
   dlySend._dly = dly;
@@ -199,39 +200,39 @@ function kick(t, v) {
   const o = ac.createOscillator(), g = ac.createGain();
   o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(42, t + .12);
   g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + .35);
-  o.connect(g); g.connect(master); o.start(t); o.stop(t + .4);
+  o.connect(g); g.connect(drumBus); o.start(t); o.stop(t + .4);
 }
 function hat(t, v, open) {
   const s = noise(t, open ? .3 : .06), hp = ac.createBiquadFilter(), g = ac.createGain();
   hp.type = 'highpass'; hp.frequency.value = 7500;
   g.gain.setValueAtTime(v * .35, t); g.gain.exponentialRampToValueAtTime(.001, t + (open ? .28 : .05));
-  s.connect(hp); hp.connect(g); out(g, .25, .15);
+  s.connect(hp); hp.connect(g); out(g, .25, .15 * .4, drumBus);
 }
 function snare(t, v) {
   const s = noise(t, .2), bp = ac.createBiquadFilter(), g = ac.createGain();
   bp.type = 'bandpass'; bp.frequency.value = 1800; bp.Q.value = .8;
   g.gain.setValueAtTime(v * .55, t); g.gain.exponentialRampToValueAtTime(.001, t + .18);
-  s.connect(bp); bp.connect(g); out(g, -.1, .5);
+  s.connect(bp); bp.connect(g); out(g, -.1, .5 * .4, drumBus);
   const o = ac.createOscillator(), og = ac.createGain(); o.type = 'triangle'; o.frequency.value = 185;
-  og.gain.setValueAtTime(v * .4, t); og.gain.exponentialRampToValueAtTime(.001, t + .1); o.connect(og); og.connect(master); o.start(t); o.stop(t + .12);
+  og.gain.setValueAtTime(v * .4, t); og.gain.exponentialRampToValueAtTime(.001, t + .1); o.connect(og); og.connect(drumBus); o.start(t); o.stop(t + .12);
 }
 function tom(t, f, pan) {
   const o = ac.createOscillator(), g = ac.createGain();
   o.frequency.setValueAtTime(f * 1.6, t); o.frequency.exponentialRampToValueAtTime(f, t + .08);
   g.gain.setValueAtTime(.8, t); g.gain.exponentialRampToValueAtTime(.001, t + .5);
-  o.connect(g); out(g, pan, .4); o.start(t); o.stop(t + .55);
+  o.connect(g); out(g, pan, .4 * .4, drumBus); o.start(t); o.stop(t + .55);
 }
 function clap(t) {
   const bp = ac.createBiquadFilter(), g = ac.createGain(); bp.type = 'bandpass'; bp.frequency.value = 1300; bp.Q.value = 1.2;
   [0, .012, .024].forEach((d, i) => { const s = noise(t + d, i < 2 ? .02 : .2); s.connect(bp) });
   g.gain.setValueAtTime(.7, t); g.gain.exponentialRampToValueAtTime(.001, t + .25);
-  bp.connect(g); out(g, 0, .6);
+  bp.connect(g); out(g, 0, .6 * .4, drumBus);
 }
 function crash(t) {
   const s = noise(t, 1.6), hp = ac.createBiquadFilter(), g = ac.createGain();
   hp.type = 'highpass'; hp.frequency.value = 4000;
   g.gain.setValueAtTime(.4, t); g.gain.exponentialRampToValueAtTime(.001, t + 1.5);
-  s.connect(hp); hp.connect(g); out(g, 0, .8); kick(t, 1);
+  s.connect(hp); hp.connect(g); out(g, 0, .8 * .4, drumBus); kick(t, 1);
 }
 
 /* ---------- stato del corpo (aggiornato dalla visione) ---------- */
@@ -334,7 +335,7 @@ function playStep(s, t) {
   const sound = $('sound').value, now = performance.now();
   const active = S.present && now - S.lastSeen < 600;
   // pad: segue la presenza
-  padBus.gain.setTargetAtTime(active ? .55 : 0, t, .6);
+  padBus.gain.setTargetAtTime(active ? 1.1 : 0, t, .6);
   padFilter.frequency.setTargetAtTime(300 + S.spread * 3200 + S.energy * 800, t, .15);
   revSend.gain.setTargetAtTime(.2 + S.armsUp * .55, t, .3);
   melFilter.frequency.setTargetAtTime(2600 * 2 ** (S.tilt * 2.2), t, .08);
