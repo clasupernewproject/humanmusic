@@ -91,7 +91,7 @@ const $ = id => document.getElementById(id);
 
 /* ---------- testi della schermata iniziale ---------- */
 const MAPPING = [
-  ['#ff6b4a', 'Mano destra', 'Più in alto la alzi, più acuta è la melodia. Più la muovi veloce, più note aggiunge.'],
+  ['#ff6b4a', 'Mano destra', 'Più in alto la alzi, più acuta è la melodia, che scivola da una nota all\'altra. Più la muovi veloce, più note aggiunge.'],
   ['#35d0c0', 'Mano sinistra', 'Suona una seconda voce, più grave.'],
   ['#ffc94a', 'Passo a destra o a sinistra', 'Cambia l\'accordo di sottofondo.', 'passo'],
   ['#ffc94a', 'Una mano tenuta sopra la testa', 'Sposta l\'accordo di sottofondo su un ramo vicino dell\'albero: la destra verso la relativa (Do → Lam), la sinistra verso Mim. Abbassa la mano prima del passo successivo.', 'albero'],
@@ -160,6 +160,7 @@ function initAudio() {
   padFilter = ac.createBiquadFilter(); padFilter.type = 'lowpass'; padFilter.frequency.value = 600; padFilter.Q.value = 2;
   padBus = ac.createGain(); padBus.gain.value = 0;
   padFilter.connect(padBus); padBus.connect(master); padBus.connect(revSend);
+  initLead();
   for (let i = 0; i < 6; i++) {
     const o = ac.createOscillator(); o.type = 'sawtooth'; o.detune.value = i % 2 ? 9 : -9;
     const g = ac.createGain(); g.gain.value = .05; o.connect(g); g.connect(padFilter); o.start(); padOscs.push(o);
@@ -274,7 +275,7 @@ function crash(t) {
 const S = {
   present: false, lastSeen: 0,
   rY: .5, lY: .5, rX: .5, lX: .5, rSpd: 0, lSpd: 0,
-  cx: .5, spread: 0, energy: 0, still: 0, wake: false, clapArm: true, handD: null, armsUp: 0, jump: false,
+  cx: .5, spread: 0, energy: 0, lastRMove: 0, still: 0, wake: false, clapArm: true, handD: null, armsUp: 0, jump: false,
   tilt: 0, lastLeg: -1e9, legArm: { l: true, r: true }, legHot: { l: 0, r: 0 }, legV: { l: { x: 0, y: 0 }, r: { x: 0, y: 0 } }, kneeUp: { l: false, r: false }, nodArm: true, flash: {},
 };
 const CHORDS = [[0, 'I', [0, 4, 7]], [9, 'vi', [0, 3, 7]], [5, 'IV', [0, 4, 7]], [7, 'V', [0, 4, 7]]];
@@ -309,6 +310,35 @@ const triadPcs = c => [c.pc, (c.pc + (c.minor ? 3 : 4)) % 12, (c.pc + 7) % 12];
 
 // condotta delle voci: ogni voce del pad va alla nota più vicina, così le note comuni restano ferme
 let padMidi = [48, 52, 55];
+/* voce legata della mano destra: sempre accesa, scivola (glissato) da una nota all'altra */
+let lead = null;
+const LEAD_TIMBRE = {
+  'Cristallo': { types: ['triangle', 'sine', 'sine'], mult: [1, 2, 3.01], amp: [1, .3, .06], cut: 6000, lvl: 1 },
+  'Marimba': { types: ['sine', 'sine', 'sine'], mult: [1, 2, 4], amp: [1, .18, .08], cut: 5000, lvl: 1.2 },
+  'Synth caldo': { types: ['sawtooth', 'sawtooth', 'square'], mult: [1, 1.004, .5], amp: [.6, .6, .25], cut: 1800, lvl: .7 },
+};
+function initLead() {
+  const g = ac.createGain(); g.gain.value = 0;
+  const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 1.5; lp.frequency.value = 5000;
+  const vib = ac.createOscillator(), vibG = ac.createGain(); vib.frequency.value = 5.2; vibG.gain.value = 0; vib.connect(vibG); vib.start();
+  const oscs = [0, 1, 2].map(() => { const o = ac.createOscillator(), a = ac.createGain(); o.connect(a); a.connect(lp); vibG.connect(o.detune); o.start(); return { o, a } });
+  lp.connect(g);
+  const p = ac.createStereoPanner ? ac.createStereoPanner() : ac.createGain();
+  g.connect(p); p.connect(melFilter);
+  const send = ac.createGain(); send.gain.value = .9; p.connect(send); send.connect(revSend); send.connect(dlySend);
+  lead = { g, lp, oscs, p, vibG, timbre: null, midi: 72, on: false };
+  setLeadTimbre($('sound').value); leadPitch(72, ac.currentTime, 0);
+}
+function setLeadTimbre(name) {
+  if (lead.timbre === name) return; lead.timbre = name;
+  const T = LEAD_TIMBRE[name] || LEAD_TIMBRE.Cristallo;
+  lead.oscs.forEach((x, i) => { x.o.type = T.types[i]; x.a.gain.value = T.amp[i] * .32 * T.lvl });
+  lead.lp.frequency.value = T.cut; leadPitch(lead.midi, ac.currentTime, 0);
+}
+function leadPitch(m, t, glide) { // glide = costante di tempo dello scivolamento in secondi
+  lead.midi = m; const T = LEAD_TIMBRE[lead.timbre] || LEAD_TIMBRE.Cristallo, f = midiHz(m);
+  lead.oscs.forEach((x, i) => glide ? x.o.frequency.setTargetAtTime(f * T.mult[i], t, glide) : x.o.frequency.setValueAtTime(f * T.mult[i], t));
+}
 function voiceLead(pcs) {
   const near = (prev, pc) => { let m = prev + ((pc - prev) % 12 + 12) % 12; if (m - prev > 6) m -= 12; while (m < 43) m += 12; while (m > 67) m -= 12; return m };
   const perms = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
@@ -381,28 +411,34 @@ function playStep(s, t) {
   padFilter.frequency.setTargetAtTime(220 + mv * (250 + S.spread * 3200 + S.energy * 1600), t, .12);
   revSend.gain.setTargetAtTime(.2 + S.armsUp * .55 + S.still * .35, t, .3);
   melFilter.frequency.setTargetAtTime(2600 * 2 ** (S.tilt * 2.2), t, .08);
+  if (!active || S.still > .6) { lead.g.gain.setTargetAtTime(0, t, S.still > .6 ? .8 : .3); lead.on = false }
   if (!active) return;
   if (s % 2 === 0) voiceLead(triadPcs(currentChord())).forEach((m, i) => { // il cambio d'accordo cade sull'ottavo, con passaggio rapido
     padOscs[i * 2].frequency.setTargetAtTime(midiHz(m), t, .05);
     padOscs[i * 2 + 1].frequency.setTargetAtTime(midiHz(m), t, .05);
   });
-  // MELODIA MANO DESTRA: la velocità della mano aggiunge note.
-  // Lenta = minime e semiminime lunghe; più veloce = ottavi, sedicesimi e infine piccoli abbellimenti tra un sedicesimo e l'altro.
+  // MELODIA MANO DESTRA, legata e in glissato: una sola voce che scivola da una nota all'altra.
+  // La velocità della mano aggiunge note: lenta = poche note lunghe, veloce = la voce scivola su ottavi e sedicesimi.
   const rate = sp => sp > 1.6 ? 2 : sp > .6 ? 4 : sp > .3 ? 8 : 0; // usato dalla mano sinistra
   const sp = S.rSpd, rr = sp > 2.2 ? 1 : sp > 1.3 ? 2 : sp > .6 ? 4 : sp > .25 ? 8 : 0;
+  setLeadTimbre(sound);
+  lead.p.pan && lead.p.pan.setTargetAtTime(Math.max(-1, Math.min(1, (S.rX - .5) * 1.6)), t, .1);
+  lead.vibG.gain.setTargetAtTime(rr >= 4 ? 12 : 4, t, .3); // un po' di vibrato sulle note lunghe
+  if (!rr && now - S.lastRMove > 900) { lead.g.gain.setTargetAtTime(0, t, .5); lead.on = false } // mano ferma a lungo: la voce sfuma
+  if (rr) S.lastRMove = now;
   if (rr && s % rr === 0) {
-    const sd = 60 / bpm / 4, len = rr >= 4 ? 1 : rr === 2 ? .55 : .35; // più note, code più corte per restare pulito
-    const vel = .45 + Math.min(.55, sp * .25), pan = (S.rX - .5) * 1.6, i0 = scaleIdx(1 - S.rY, 2);
+    const i0 = scaleIdx(1 - S.rY, 2);
     let n = scaleNoteAt(i0, 2, ROOT);
-    if (rr >= 4) {
-      // lento: se la mano resta alla stessa altezza la nota continua a suonare, ripetuta solo ogni mezza battuta
-      if (n !== lastR || s % 8 === 0) { voice(n, t, vel, pan, sound, len); ripples.push({ who: 'r', t: now, n }); lastR = n }
-    } else {
-      // veloce: se l'altezza non cambia, gira attorno alla nota con le note vicine della scala
-      if (n === lastR) { rWalk = (rWalk + 1) % 4; n = scaleNoteAt(i0 + [1, 0, -1, 0][rWalk], 2, ROOT) }
-      voice(n, t, vel, pan, sound, len); ripples.push({ who: 'r', t: now, n }); lastR = scaleNoteAt(i0, 2, ROOT);
-      if (sp > 3.2) voice(scaleNoteAt(i0 + 2, 2, ROOT), t + sd / 2, vel * .7, pan, sound, .3); // velocissima: nota in più a metà sedicesimo
+    if (rr <= 2 && n === lastR) { rWalk = (rWalk + 1) % 4; n = scaleNoteAt(i0 + [1, 0, -1, 0][rWalk], 2, ROOT) } // veloce: gira attorno alla nota
+    const glide = rr >= 8 ? .14 : rr === 4 ? .09 : rr === 2 ? .05 : .03;
+    const lvl = .55 + Math.min(.45, sp * .2), changed = n !== lead.midi;
+    if (changed || !lead.on) {
+      leadPitch(n, t, lead.on ? glide : 0); lead.on = true;
+      lead.g.gain.cancelScheduledValues(t);
+      lead.g.gain.setTargetAtTime(lvl * 1.15, t, .02); lead.g.gain.setTargetAtTime(lvl, t + .08, .25); // leggera spinta, senza staccare
+      ripples.push({ who: 'r', t: now, n });
     }
+    lastR = scaleNoteAt(i0, 2, ROOT);
   }
   const lr = rate(S.lSpd * .8);
   if (lr && s % Math.max(4, lr) === 0) {
@@ -694,7 +730,7 @@ $('start').onclick = async () => {
   }
   $('start').disabled = false;
 };
-$('back').onclick = () => { running = false; clearInterval(timer); padBus?.gain.setTargetAtTime(0, ac.currentTime, .1); stream?.getTracks().forEach(t => t.stop()); stream = null; wake?.release?.(); $('hud').style.display = 'none'; $('tip').style.display = 'none'; $('intro').style.display = 'block' };
+$('back').onclick = () => { running = false; clearInterval(timer); if (lead) { lead.g.gain.setTargetAtTime(0, ac.currentTime, .1); lead.on = false } padBus?.gain.setTargetAtTime(0, ac.currentTime, .1); stream?.getTracks().forEach(t => t.stop()); stream = null; wake?.release?.(); $('hud').style.display = 'none'; $('tip').style.display = 'none'; $('intro').style.display = 'block' };
 $('flip').onclick = async () => { facing = facing === 'user' ? 'environment' : 'user'; setFacingUI(); save(); prev = null; try { await openCam() } catch { } };
 $('mute').onclick = () => { muted = !muted; master.gain.setTargetAtTime(muted ? 0 : .9, ac.currentTime, .05); $('wave').style.display = muted ? 'none' : ''; $('mute').setAttribute('aria-label', muted ? 'Riattiva audio' : 'Silenzia') };
 
