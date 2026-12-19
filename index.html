@@ -177,9 +177,11 @@ function voice(midi, t, vel, pan, sound) {
   const osc = (type, freq, amp = 1) => { const o = ac.createOscillator(); o.type = type; o.frequency.value = freq; const a = ac.createGain(); a.gain.value = amp; o.connect(a); a.connect(g); o.start(t); return o };
   let end;
   if (sound === 'Marimba') {
-    const o1 = osc('sine', f), o2 = osc('sine', f * 4, .25), o3 = osc('sine', f * 10, .06);
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v * 1.3, t + .004); g.gain.exponentialRampToValueAtTime(.0008, t + .9);
-    end = t + 1; [o1, o2, o3].forEach(o => o.stop(end));
+    // marimba "lunga": attacco morbido, coda di ~2,5 s, armonico acuto più leggero e corto
+    const o1 = osc('sine', f), o2 = osc('sine', f * 4, .12), o3 = osc('sine', f * 2, .18);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v * 1.25, t + .012);
+    g.gain.exponentialRampToValueAtTime(v * .5, t + .35); g.gain.exponentialRampToValueAtTime(.0008, t + 2.6);
+    end = t + 2.7; [o1, o2, o3].forEach(o => o.stop(end));
   } else if (sound === 'Synth caldo') {
     const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 6;
     lp.frequency.setValueAtTime(f * 8, t); lp.frequency.exponentialRampToValueAtTime(f * 1.5, t + .5);
@@ -344,16 +346,16 @@ function playStep(s, t) {
     padOscs[i * 2].frequency.setTargetAtTime(midiHz(m), t, .05);
     padOscs[i * 2 + 1].frequency.setTargetAtTime(midiHz(m), t, .05);
   });
-  // melodia mano destra: più veloce = note più fitte
-  const rate = sp => sp > 1.6 ? 1 : sp > .8 ? 2 : sp > .35 ? 4 : 0;
+  // melodia mano destra: più veloce = note più fitte, ma al massimo un ottavo, così le note respirano
+  const rate = sp => sp > 1.6 ? 2 : sp > .6 ? 4 : sp > .3 ? 8 : 0;
   const rr = rate(S.rSpd);
   if (rr && s % rr === 0) {
     const n = scaleNote(1 - S.rY, 2, ROOT);
-    if (n !== lastR || rr >= 2) { voice(n, t, .45 + Math.min(.55, S.rSpd * .3), (S.rX - .5) * 1.6, sound); ripples.push({ who: 'r', t: now, n }) }
-    lastR = n;
+    // se la mano resta alla stessa altezza la nota continua a suonare: la ripete solo ogni mezza battuta
+    if (n !== lastR || s % 8 === 0) { voice(n, t, .45 + Math.min(.55, S.rSpd * .3), (S.rX - .5) * 1.6, sound); ripples.push({ who: 'r', t: now, n }); lastR = n }
   }
   const lr = rate(S.lSpd * .8);
-  if (lr && s % Math.max(2, lr) === 0) {
+  if (lr && s % Math.max(4, lr) === 0) {
     const n = scaleNote(1 - S.lY, 2, ROOT - 12);
     voice(n, t, .35 + Math.min(.4, S.lSpd * .25), (S.lX - .5) * 1.6, sound); ripples.push({ who: 'l', t: now, n }); lastL = n;
   }
