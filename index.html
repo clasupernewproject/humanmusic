@@ -64,6 +64,7 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--gold);outline-
     <div><label for="scale">Scala</label><select id="scale"></select></div>
     <div><label for="sound">Suono</label><select id="sound"></select></div>
   </div>
+  <div style="margin-bottom:14px"><label for="mode">Accordi</label><select id="mode"><option value="albero">Albero degli accordi (con le mani)</option><option value="passo">Quattro accordi fissi (con il passo)</option></select></div>
   <label>Fotocamera</label>
   <div class="seg" id="facing"><button type="button" data-f="user" aria-pressed="true">Frontale</button><button type="button" data-f="environment" aria-pressed="false">Posteriore</button></div>
   <button class="go" id="start" type="button">Inizia a suonare</button>
@@ -92,14 +93,17 @@ const $ = id => document.getElementById(id);
 const MAPPING = [
   ['#ff6b4a', 'Mano destra', 'Più in alto la alzi, più acuta è la melodia. Muovila per suonare.'],
   ['#35d0c0', 'Mano sinistra', 'Suona una seconda voce, più grave.'],
-  ['#ffc94a', 'Passo a destra o a sinistra', 'Cambia l\'accordo di sottofondo.'],
+  ['#ffc94a', 'Passo a destra o a sinistra', 'Cambia l\'accordo di sottofondo.', 'passo'],
+  ['#ffc94a', 'Una mano tenuta sopra la testa', 'Sposta l\'accordo di sottofondo su un ramo vicino dell\'albero: la destra verso la relativa (Do → Lam), la sinistra verso Mim. Abbassa la mano prima del passo successivo.', 'albero'],
+  ['#b28cff', 'Entrambe le mani sopra la testa', 'Maggiore e minore si scambiano (Do ↔ Dom), e il suono si apre in un riverbero ampio.', 'albero'],
+  ['#f4eee6', 'Mani giunte davanti al petto', 'Torni a casa, sull\'accordo di Do.', 'albero'],
   ['#b28cff', 'Braccia aperte', 'Il suono si apre e diventa più brillante.'],
   ['#7fd4ff', 'Testa', 'Inclinala a destra o a sinistra per cambiare il colore della melodia. Un cenno rapido in basso è un battito di mani.'],
   ['#ff8a3d', 'Gamba sinistra', 'Un calcio o un passo deciso suona la cassa. Alza il ginocchio per un tamburo grave.'],
   ['#e85dff', 'Gamba destra', 'Un calcio o un passo deciso suona il rullante. Alza il ginocchio per un tamburo acuto.'],
   ['#ff9ec7', 'Energia del corpo', 'Più ti muovi, più entrano i piatti e sale il tempo. Salta per un colpo di piatto.'],
 ];
-$('map').innerHTML = MAPPING.map(([c, t, d]) => `<li><div class="ico" style="background:${c}22"><svg width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="${c}"/></svg></div><div><b>${t}</b><small>${d}</small></div></li>`).join('');
+const renderMap = () => { $('map').innerHTML = MAPPING.filter(r => !r[3] || r[3] === $('mode').value).map(([c, t, d]) => `<li><div class="ico" style="background:${c}22"><svg width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="${c}"/></svg></div><div><b>${t}</b><small>${d}</small></div></li>`).join('') };
 
 const SCALES = {
   'Pentatonica maggiore': [0, 2, 4, 7, 9],
@@ -114,12 +118,15 @@ $('sound').innerHTML = SOUNDS.map(k => `<option>${k}</option>`).join('');
 const prefs = (() => { try { return JSON.parse(localStorage.getItem('hm') || '{}') } catch { return {} } })();
 if (prefs.scale in SCALES) $('scale').value = prefs.scale;
 if (SOUNDS.includes(prefs.sound)) $('sound').value = prefs.sound;
+if (prefs.mode === 'passo') $('mode').value = 'passo';
+renderMap();
 let facing = prefs.facing === 'environment' ? 'environment' : 'user';
 const setFacingUI = () => document.querySelectorAll('#facing button').forEach(b => b.setAttribute('aria-pressed', b.dataset.f === facing));
 setFacingUI();
 document.querySelectorAll('#facing button').forEach(b => b.onclick = () => { facing = b.dataset.f; setFacingUI(); save() });
-const save = () => { try { localStorage.setItem('hm', JSON.stringify({ scale: $('scale').value, sound: $('sound').value, facing })) } catch { } };
+const save = () => { try { localStorage.setItem('hm', JSON.stringify({ scale: $('scale').value, sound: $('sound').value, mode: $('mode').value, facing })) } catch { } };
 $('scale').onchange = $('sound').onchange = save;
+$('mode').onchange = () => { save(); renderMap() };
 
 /* ---------- audio ---------- */
 let ac, melFilter, master, revSend, dlySend, padBus, padFilter, padOscs = [], muted = false;
@@ -237,11 +244,80 @@ const S = {
 const CHORDS = [[0, 'I', [0, 4, 7]], [9, 'vi', [0, 3, 7]], [5, 'IV', [0, 4, 7]], [7, 'V', [0, 4, 7]]];
 let chordIdx = 0, chordCand = 0, chordSince = 0;
 const ROOT = 60; // Do centrale
+const CLASSIC = [{ pc: 0, minor: false }, { pc: 9, minor: true }, { pc: 5, minor: false }, { pc: 7, minor: false }];
 
+/* ---------- albero degli accordi (trasformazioni neo-riemanniane P, L, R) ----------
+   Ogni accordo ha tre vicini che condividono due note con lui:
+   R = relativa (Do → Lam), L = scambio della sensibile (Do → Mim), P = parallela (Do → Dom). */
+const NOTE_MAJ = ['Do', 'Re♭', 'Re', 'Mi♭', 'Mi', 'Fa', 'Fa♯', 'Sol', 'La♭', 'La', 'Si♭', 'Si'];
+const NOTE_MIN = ['Do', 'Do♯', 'Re', 'Mi♭', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'Si♭', 'Si'];
+const chordName = c => c.minor ? NOTE_MIN[c.pc] + 'm' : NOTE_MAJ[c.pc];
+const PLR = {
+  P: c => ({ pc: c.pc, minor: !c.minor }),
+  R: c => c.minor ? { pc: (c.pc + 3) % 12, minor: false } : { pc: (c.pc + 9) % 12, minor: true },
+  L: c => c.minor ? { pc: (c.pc + 8) % 12, minor: false } : { pc: (c.pc + 4) % 12, minor: true },
+};
+const HOME = { pc: 0, minor: false };
+const ckey = c => c.pc + (c.minor ? 12 : 0);
+const DIST = (() => { // passi minimi da Do per ognuno dei 24 accordi
+  const d = Array(24).fill(-1), q = [HOME]; d[0] = 0;
+  while (q.length) { const c = q.shift(); for (const f of Object.values(PLR)) { const n = f(c); if (d[ckey(n)] < 0) { d[ckey(n)] = d[ckey(c)] + 1; q.push(n) } } }
+  return d;
+})();
+let treeChord = HOME;
+const TG = { cand: null, since: 0, armed: true, prog: 0 };
+const HOLD = 650; // ms di gesto tenuto prima che l'accordo cambi
+const isTree = () => $('mode').value === 'albero';
+const currentChord = () => isTree() ? treeChord : CLASSIC[chordIdx];
+const triadPcs = c => [c.pc, (c.pc + (c.minor ? 3 : 4)) % 12, (c.pc + 7) % 12];
+
+// condotta delle voci: ogni voce del pad va alla nota più vicina, così le note comuni restano ferme
+let padMidi = [48, 52, 55];
+function voiceLead(pcs) {
+  const near = (prev, pc) => { let m = prev + ((pc - prev) % 12 + 12) % 12; if (m - prev > 6) m -= 12; while (m < 43) m += 12; while (m > 67) m -= 12; return m };
+  const perms = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+  let best = padMidi, bc = 1e9;
+  for (const p of perms) {
+    const t = p.map((j, i) => near(padMidi[i], pcs[j]));
+    const c = t.reduce((a, m, i) => a + Math.abs(m - padMidi[i]), 0);
+    if (c < bc) { bc = c; best = t }
+  }
+  padMidi = best; return best;
+}
+
+// nell'albero la melodia segue l'accordo: stessa fondamentale, scala maggiore o minore secondo l'accordo
+function melodyKey() {
+  const chosen = SCALES[$('scale').value];
+  if (!isTree()) return { sc: chosen, off: 0 };
+  const c = treeChord;
+  const sc = c.minor ? (chosen.includes(3) ? chosen : SCALES['Pentatonica minore']) : (chosen.includes(4) ? chosen : SCALES['Pentatonica maggiore']);
+  return { sc, off: ((c.pc + 6) % 12) - 6 };
+}
 function scaleNote(pos01, octaves, base) {
-  const sc = SCALES[$('scale').value]; const n = sc.length * octaves;
+  const { sc, off } = melodyKey(); const n = sc.length * octaves;
   const i = Math.max(0, Math.min(n - 1, Math.floor(pos01 * n)));
-  return base + Math.floor(i / sc.length) * 12 + sc[i % sc.length];
+  return base + off + Math.floor(i / sc.length) * 12 + sc[i % sc.length];
+}
+
+function treeGesture(rw, lw, rs, ls, hipY, nose, shW, torso) {
+  const shY = (rs.y + ls.y) / 2;
+  const headTop = nose.v > .4 ? nose.y - torso * .15 : shY - torso * .6;
+  const up = w => w.v > .4 && w.y < headTop;
+  const low = (w, s) => w.v < .4 || w.y > s.y; // sotto la spalla
+  let g = null;
+  if (up(rw) && up(lw)) g = 'P';
+  else if (up(rw) && low(lw, ls)) g = 'R';
+  else if (up(lw) && low(rw, rs)) g = 'L';
+  else if (rw.v > .4 && lw.v > .4 && Math.hypot(rw.x - lw.x, rw.y - lw.y) < shW * .45 && rw.y > shY && rw.y < hipY && lw.y > shY && lw.y < hipY) g = 'H';
+  const now = performance.now();
+  if (g !== TG.cand) { TG.cand = g; TG.since = now }
+  if (!g) { TG.armed = true; TG.prog = 0; return }
+  if (g === 'H' && !treeChord.pc && !treeChord.minor) { TG.prog = 0; return } // già a casa
+  TG.prog = TG.armed ? Math.min(1, (now - TG.since) / HOLD) : 0;
+  if (TG.armed && TG.prog >= 1) {
+    treeChord = g === 'H' ? HOME : PLR[g](treeChord);
+    TG.armed = false; TG.prog = 0; S.flash.chord = now;
+  }
 }
 
 /* ---------- sequencer ---------- */
@@ -263,10 +339,9 @@ function playStep(s, t) {
   revSend.gain.setTargetAtTime(.2 + S.armsUp * .55, t, .3);
   melFilter.frequency.setTargetAtTime(2600 * 2 ** (S.tilt * 2.2), t, .08);
   if (!active) return;
-  const [rootOff, , triad] = CHORDS[chordIdx];
-  if (s % 4 === 0) triad.forEach((iv, i) => {
-    padOscs[i * 2].frequency.setTargetAtTime(midiHz(ROOT - 12 + rootOff + iv), t, .25);
-    padOscs[i * 2 + 1].frequency.setTargetAtTime(midiHz(ROOT - 12 + rootOff + iv), t, .25);
+  if (s % 4 === 0) voiceLead(triadPcs(currentChord())).forEach((m, i) => { // il cambio d'accordo cade sempre sul battito
+    padOscs[i * 2].frequency.setTargetAtTime(midiHz(m), t, .25);
+    padOscs[i * 2 + 1].frequency.setTargetAtTime(midiHz(m), t, .25);
   });
   // melodia mano destra: più veloce = note più fitte
   const rate = sp => sp > 1.6 ? 1 : sp > .8 ? 2 : sp > .35 ? 4 : 0;
@@ -374,10 +449,13 @@ function analyse(lm, dt) {
   S.cx = lerp(S.cx, (rh.x + lh.x) / 2, k * .5);
   S.spread = lerp(S.spread, Math.max(0, Math.min(1, (Math.abs(rw.x - lw.x) / shW - 1) / 3)), k);
   S.armsUp = lerp(S.armsUp, rw.y < rs.y - torso * .3 && lw.y < ls.y - torso * .3 ? 1 : 0, .05);
-  // accordo: 4 zone orizzontali, con isteresi
+  if (isTree()) treeGesture(rw, lw, rs, ls, hipY, nose, shW, torso);
+  // accordo (modalità passo): 4 zone orizzontali, con isteresi
+  else {
   const zone = Math.max(0, Math.min(3, Math.floor(S.cx * 4)));
   if (zone !== chordCand) { chordCand = zone; chordSince = performance.now() }
   else if (zone !== chordIdx && performance.now() - chordSince > 350) chordIdx = zone;
+  }
   const all = []; for (let i = 0; i < 33; i++) all.push(P(i));
   prev = { rw, lw, all };
   return all;
@@ -406,6 +484,37 @@ function fit() {
   const vw = video.videoWidth || 640, vh = video.videoHeight || 480, s = Math.max(W / vw, H / vh);
   return { s, ox: (W - vw * s) / 2, oy: (H - vh * s) / 2, vw, vh };
 }
+// l'accordo attuale al centro e i suoi tre vicini, ciascuno dal lato del gesto che lo raggiunge
+function drawTree(now) {
+  const c = treeChord, mx = W / 2, cy = 160, dx = Math.min(130, W * .3), side = facing === 'user' ? 1 : -1;
+  const nodes = [
+    ['R', PLR.R(c), mx + dx * side, cy, '#ff6b4a', 'mano destra'],
+    ['L', PLR.L(c), mx - dx * side, cy, '#35d0c0', 'mano sinistra'],
+    ['P', PLR.P(c), mx, cy + 86, '#b28cff', 'due mani'],
+  ];
+  cx.textAlign = 'center'; cx.textBaseline = 'middle';
+  const ring = (x, y, r, p, col) => { if (p <= 0) return; cx.strokeStyle = col; cx.lineWidth = 5; cx.beginPath(); cx.arc(x, y, r + 7, -Math.PI / 2, -Math.PI / 2 + p * 2 * Math.PI); cx.stroke() };
+  cx.strokeStyle = 'rgba(244,238,230,.35)'; cx.lineWidth = 2;
+  nodes.forEach(([, , x, y]) => { cx.beginPath(); cx.moveTo(mx, cy); cx.lineTo(x, y); cx.stroke() });
+  nodes.forEach(([k, n, x, y, col, lab]) => {
+    const act = TG.cand === k && TG.prog > 0;
+    cx.fillStyle = '#14101f'; cx.beginPath(); cx.arc(x, y, 26, 0, 7); cx.fill();
+    cx.fillStyle = act ? col + '55' : 'rgba(20,16,31,.75)'; cx.strokeStyle = col; cx.lineWidth = 2.5;
+    cx.beginPath(); cx.arc(x, y, 26, 0, 7); cx.fill(); cx.stroke();
+    ring(x, y, 26, act ? TG.prog : 0, col);
+    cx.fillStyle = '#f4eee6'; cx.font = '700 15px Syne, system-ui'; cx.fillText(chordName(n), x, y + 1);
+    cx.fillStyle = col; cx.font = '600 12px Figtree, system-ui'; cx.fillText(lab, x, y + 42);
+  });
+  const f = Math.max(0, 1 - (now - (S.flash.chord || 0)) / 500);
+  cx.fillStyle = '#ffc94a'; cx.shadowColor = '#ffc94a'; cx.shadowBlur = 12 + f * 30;
+  cx.beginPath(); cx.arc(mx, cy, 34 + f * 10, 0, 7); cx.fill(); cx.shadowBlur = 0;
+  ring(mx, cy, 34, TG.cand === 'H' ? TG.prog : 0, '#f4eee6');
+  cx.fillStyle = '#14101f'; cx.font = '800 19px Syne, system-ui'; cx.fillText(chordName(c), mx, cy + 1);
+  const d = DIST[ckey(c)];
+  cx.fillStyle = 'rgba(244,238,230,.75)'; cx.font = '600 12px Figtree, system-ui';
+  cx.fillText(d ? `a ${d} ${d === 1 ? 'passo' : 'passi'} da Do · mani giunte per tornare` : 'sei a casa', mx, cy + 150);
+  cx.textBaseline = 'alphabetic';
+}
 function draw(now) {
   const g = fit(), m = facing === 'user';
   cx.fillStyle = '#14101f'; cx.fillRect(0, 0, W, H);
@@ -414,8 +523,9 @@ function draw(now) {
     if (m) { cx.translate(W, 0); cx.scale(-1, 1) }
     cx.drawImage(video, g.ox, g.oy, g.vw * g.s, g.vh * g.s); cx.restore();
   }
+  if (isTree()) drawTree(now);
   // zone degli accordi
-  for (let z = 0; z < 4; z++) {
+  else for (let z = 0; z < 4; z++) {
     cx.fillStyle = z === chordIdx && S.present ? 'rgba(255,201,74,.10)' : 'rgba(255,255,255,.02)';
     cx.fillRect(z * W / 4, 0, W / 4 - 1, H);
     cx.fillStyle = z === chordIdx && S.present ? '#ffc94a' : 'rgba(255,255,255,.25)';
@@ -456,7 +566,7 @@ function draw(now) {
   }
   // HUD
   bpm = Math.round(lerp(bpm, 78 + S.energy * 60, .02));
-  $('bpm').textContent = bpm + ' bpm'; $('en').style.width = Math.round(S.energy * 100) + '%'; $('chord').textContent = CHORDS[chordIdx][1];
+  $('bpm').textContent = bpm + ' bpm'; $('en').style.width = Math.round(S.energy * 100) + '%'; $('chord').textContent = isTree() ? chordName(treeChord) : CHORDS[chordIdx][1];
   $('tip').style.display = S.present ? 'none' : 'flex';
   if (dlySend) dlySend._dly.delayTime.setTargetAtTime(60 / bpm * .75, ac.currentTime, .5);
 }
@@ -478,6 +588,7 @@ $('start').onclick = async () => {
     await openCam();
     if (!landmarker) { $('loadtxt').textContent = 'Carico il riconoscimento del corpo… (la prima volta ~10 MB)'; landmarker = await loadModel() }
     $('load').style.display = 'none'; $('intro').style.display = 'none'; $('hud').style.display = 'flex';
+    treeChord = HOME; Object.assign(TG, { cand: null, armed: true, prog: 0 });
     running = true; lastFrame = performance.now(); nextT = ac.currentTime + .1; step = 0;
     clearInterval(timer); timer = setInterval(schedule, 25);
     keepAwake(); requestAnimationFrame(frame);
@@ -495,7 +606,7 @@ $('flip').onclick = async () => { facing = facing === 'user' ? 'environment' : '
 $('mute').onclick = () => { muted = !muted; master.gain.setTargetAtTime(muted ? 0 : .9, ac.currentTime, .05); $('wave').style.display = muted ? 'none' : ''; $('mute').setAttribute('aria-label', muted ? 'Riattiva audio' : 'Silenzia') };
 
 // hook per i test automatici
-window.__hm = { S, playStep: (s) => playStep(s, ac.currentTime + .01), analyse };
+window.__hm = { S, playStep: (s) => playStep(s, ac.currentTime + .01), analyse, draw, PLR, chordName, voiceLead, DIST, TG, get chord() { return treeChord } };
 }
 </script>
 </body>
