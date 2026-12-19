@@ -127,7 +127,7 @@ const SCALES = {
   'Dorica': [0, 2, 3, 5, 7, 9, 10],
   'Giapponese (in)': [0, 1, 5, 7, 8],
 };
-const SOUNDS = ['Cristallo', 'Marimba', 'Synth caldo'];
+const SOUNDS = ['Pianoforte', 'Marimba', 'Cristallo', 'Synth caldo'];
 $('scale').innerHTML = Object.keys(SCALES).map(k => `<option>${k}</option>`).join('');
 $('sound').innerHTML = SOUNDS.map(k => `<option>${k}</option>`).join('');
 const prefs = (() => { try { return JSON.parse(localStorage.getItem('hm') || '{}') } catch { return {} } })();
@@ -150,8 +150,68 @@ $('follow').onclick = () => { follow = !follow; showTempo(); save() };
 $('scale').onchange = $('sound').onchange = save;
 $('mode').onchange = () => { save(); renderMap() };
 
+/* ---------- campioni veri (CC0: VSCO-2 CE, Sonic Pi, sfzinstruments, Kajahdus) ---------- */
+const SMP = {
+  piano: [41, 45, 49, 53, 57, 61, 65, 69, 73, 77, 81, 85, 89],
+  marimba: [48, 55, 59, 65, 72, 79, 83, 89, 96],
+  glock: [79, 84, 91, 96],
+  violin: [60, 64, 67, 69, 72, 76, 79, 81, 84, 88], // violino solista, in loop: voce del glissato
+  cello: [36, 40, 43, 47, 50, 53, 57, 60, 64], // archi in loop: accordi
+  violins: [55, 57, 59, 62, 66, 69, 72, 76, 79],
+};
+const DRUMS = ['kick', 'snare', 'hat', 'ohat', 'tomlo', 'tomhi', 'clap', 'cymbal', 'crash', 'bass'];
+const LOOP = [.1, 1.7]; // inizio e fine del loop (s) nei file degli archi
+const SOUND_GROUP = { 'Pianoforte': 'piano', 'Marimba': 'marimba', 'Cristallo': 'glock' };
+const BUF = {}; // 'piano/61' -> AudioBuffer
+let IR = null, samplesReady = false;
+async function loadSamples(onProgress) {
+  const jobs = [];
+  for (const [g, list] of Object.entries(SMP)) for (const m of list) jobs.push([`${g}/${m}`, `samples/${g}/${m}.mp3`]);
+  for (const d of DRUMS) jobs.push([`drums/${d}`, `samples/drums/${d}.mp3`]);
+  jobs.push(['ir', 'samples/ir/stairs.mp3']);
+  let done = 0;
+  const decode = ab => new Promise((ok, ko) => { const r = ac.decodeAudioData(ab, ok, ko); if (r && r.then) r.then(ok, ko) });
+  await Promise.all(jobs.map(async ([k, url]) => {
+    try { const r = await fetch(url); if (!r.ok) throw 0; BUF[k] = await decode(await r.arrayBuffer()) } catch { }
+    onProgress?.(++done, jobs.length);
+  }));
+  if (BUF.ir) { IR = BUF.ir; revNode.buffer = IR } // riverbero vero
+  samplesReady = Object.keys(BUF).length > jobs.length * .8;
+}
+function nearest(g, m) { // campione più vicino alla nota m
+  let best = null;
+  for (const x of SMP[g]) if (BUF[`${g}/${x}`] && (best == null || Math.abs(x - m) < Math.abs(best - m))) best = x;
+  return best == null ? null : { base: best, buf: BUF[`${g}/${best}`] };
+}
+function sampleNote(g, m, t, gain, pan, len = 1, dest = melFilter, wet = .9) {
+  if (g === 'glock') while (m < 72) m += 12; // il glockenspiel è uno strumento acuto
+  const n = nearest(g, m); if (!n) return false;
+  const src = ac.createBufferSource(), env = ac.createGain();
+  src.buffer = n.buf; src.playbackRate.value = midiHz(m) / midiHz(n.base);
+  const dur = Math.min(n.buf.duration / src.playbackRate.value, 3.2 * len + .2);
+  env.gain.setValueAtTime(gain, t); env.gain.setTargetAtTime(0, t + dur * .75, dur * .08);
+  src.connect(env); out(env, pan, wet, dest); src.start(t); src.stop(t + dur + .3);
+  return true;
+}
+function drum(name, t, gain, pan = 0, wet = .15, dest = drumBus) {
+  const b = BUF['drums/' + name]; if (!b) return false;
+  const src = ac.createBufferSource(), g = ac.createGain(); src.buffer = b; g.gain.value = gain;
+  src.connect(g); out(g, pan, wet, dest); src.start(t);
+  return true;
+}
+function loopVoice(g, m, t, dest, fadeIn = .08, startM = m) { // archi sostenuti: un loop senza cuciture, intonato con playbackRate
+  const n = nearest(g, m); if (!n) return null;
+  const src = ac.createBufferSource(), env = ac.createGain();
+  src.buffer = n.buf; src.loop = true; src.loopStart = LOOP[0]; src.loopEnd = LOOP[1];
+  src.playbackRate.setValueAtTime(midiHz(startM) / midiHz(n.base), t);
+  env.gain.setValueAtTime(0, t); env.gain.setTargetAtTime(1, t, fadeIn / 3);
+  src.connect(env); env.connect(dest); src.start(t, LOOP[0] + Math.random() * 1.4);
+  return { src, env, base: n.base, m };
+}
+function stopVoice(v, t, fade = .12) { if (!v) return; v.env.gain.cancelScheduledValues(t); v.env.gain.setTargetAtTime(0, t, fade / 3); v.src.stop(t + fade * 2 + .05) }
+
 /* ---------- audio ---------- */
-let ac, melFilter, drumBus, master, revSend, dlySend, padBus, padFilter, padOscs = [], muted = false;
+let padStrBus, ac, revNode, melFilter, drumBus, master, revSend, dlySend, padBus, padFilter, padOscs = [], muted = false;
 const midiHz = m => 440 * 2 ** ((m - 69) / 12);
 
 function impulse(sec) {
@@ -163,9 +223,12 @@ let noiseBuf;
 function initAudio() {
   ac = new (window.AudioContext || window.webkitAudioContext)();
   try { if (navigator.audioSession) navigator.audioSession.type = 'playback' } catch { }
-  const comp = ac.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4;
-  master = ac.createGain(); master.gain.value = .9; master.connect(comp); comp.connect(ac.destination);
-  const rev = ac.createConvolver(); rev.buffer = impulse(3);
+  // catena finale: compressore morbido che "incolla" il mix + limiter che impedisce la distorsione
+  const comp = ac.createDynamicsCompressor(); comp.threshold.value = -18; comp.knee.value = 12; comp.ratio.value = 3; comp.attack.value = .01; comp.release.value = .25;
+  const lim = ac.createDynamicsCompressor(); lim.threshold.value = -1.5; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = .001; lim.release.value = .08;
+  const makeup = ac.createGain(); makeup.gain.value = 1.4;
+  master = ac.createGain(); master.gain.value = .9; master.connect(comp); comp.connect(makeup); makeup.connect(lim); lim.connect(ac.destination);
+  const rev = ac.createConvolver(); rev.buffer = IR || impulse(3); revNode = rev; // diventa il riverbero vero appena caricato
   revSend = ac.createGain(); revSend.gain.value = .25; revSend.connect(rev); rev.connect(master);
   const dly = ac.createDelay(1), fb = ac.createGain(), dlyOut = ac.createGain();
   dlySend = ac.createGain(); dlySend.gain.value = .22; fb.gain.value = .35; dlyOut.gain.value = .6;
@@ -181,10 +244,11 @@ function initAudio() {
   padFilter = ac.createBiquadFilter(); padFilter.type = 'lowpass'; padFilter.frequency.value = 600; padFilter.Q.value = 2;
   padBus = ac.createGain(); padBus.gain.value = 0;
   padFilter.connect(padBus); padBus.connect(master); padBus.connect(revSend);
+  padStrBus = ac.createGain(); padStrBus.gain.value = .22; padStrBus.connect(padFilter); // livello degli archi veri, simile al pad sintetico
   initLead();
   for (let i = 0; i < 6; i++) {
     const o = ac.createOscillator(); o.type = 'sawtooth'; o.detune.value = i % 2 ? 9 : -9;
-    const g = ac.createGain(); g.gain.value = .05; o.connect(g); g.connect(padFilter); o.start(); padOscs.push(o);
+    const g = ac.createGain(); g.gain.value = .05; o.connect(g); g.connect(padFilter); o.start(); o._g = g; padOscs.push(o);
   }
 }
 function out(node, pan, wet = 1, dest = master) {
@@ -195,6 +259,9 @@ function out(node, pan, wet = 1, dest = master) {
   return p;
 }
 function voice(midi, t, vel, pan, sound, len = 1) { // len < 1 accorcia la coda (note fitte)
+  const grp = SOUND_GROUP[sound];
+  if (grp && sampleNote(grp, midi, t, Math.min(1, vel) * (grp === 'piano' ? .75 : .65), pan, len)) return;
+  if (sound === 'Pianoforte') sound = 'Cristallo'; // campioni non ancora caricati: suono sintetico simile
   const f = midiHz(midi), g = ac.createGain(); g.gain.value = 0;
   const v = Math.min(1, vel) * .32;
   const osc = (type, freq, amp = 1) => { const o = ac.createOscillator(); o.type = type; o.frequency.value = freq; const a = ac.createGain(); a.gain.value = amp; o.connect(a); a.connect(g); o.start(t); return o };
@@ -222,18 +289,21 @@ function voice(midi, t, vel, pan, sound, len = 1) { // len < 1 accorcia la coda 
 }
 function noise(t, dur) { const s = ac.createBufferSource(); s.buffer = noiseBuf; s.start(t, Math.random() * .5); s.stop(t + dur); return s }
 function kick(t, v) {
+  if (drum('kick', t, v * .95, 0, .1)) return;
   const o = ac.createOscillator(), g = ac.createGain();
   o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(42, t + .12);
   g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + .35);
   o.connect(g); g.connect(drumBus); o.start(t); o.stop(t + .4);
 }
 function hat(t, v, open) {
+  if (drum(open ? 'ohat' : 'hat', t, v * (open ? .45 : .5), .25, .12)) return;
   const s = noise(t, open ? .3 : .06), hp = ac.createBiquadFilter(), g = ac.createGain();
   hp.type = 'highpass'; hp.frequency.value = 7500;
   g.gain.setValueAtTime(v * .35, t); g.gain.exponentialRampToValueAtTime(.001, t + (open ? .28 : .05));
   s.connect(hp); hp.connect(g); out(g, .25, .15 * .4, drumBus);
 }
 function snare(t, v) {
+  if (drum('snare', t, v * .9, -.1, .35)) return;
   const s = noise(t, .2), bp = ac.createBiquadFilter(), g = ac.createGain();
   bp.type = 'bandpass'; bp.frequency.value = 1800; bp.Q.value = .8;
   g.gain.setValueAtTime(v * .55, t); g.gain.exponentialRampToValueAtTime(.001, t + .18);
@@ -242,18 +312,21 @@ function snare(t, v) {
   og.gain.setValueAtTime(v * .4, t); og.gain.exponentialRampToValueAtTime(.001, t + .1); o.connect(og); og.connect(drumBus); o.start(t); o.stop(t + .12);
 }
 function tom(t, f, pan) {
+  if (drum(f < 120 ? 'tomlo' : 'tomhi', t, .85, pan, .3)) return;
   const o = ac.createOscillator(), g = ac.createGain();
   o.frequency.setValueAtTime(f * 1.6, t); o.frequency.exponentialRampToValueAtTime(f, t + .08);
   g.gain.setValueAtTime(.8, t); g.gain.exponentialRampToValueAtTime(.001, t + .5);
   o.connect(g); out(g, pan, .4 * .4, drumBus); o.start(t); o.stop(t + .55);
 }
 function clap(t) {
+  if (drum('clap', t, .9, 0, .4)) return;
   const bp = ac.createBiquadFilter(), g = ac.createGain(); bp.type = 'bandpass'; bp.frequency.value = 1300; bp.Q.value = 1.2;
   [0, .012, .024].forEach((d, i) => { const s = noise(t + d, i < 2 ? .02 : .2); s.connect(bp) });
   g.gain.setValueAtTime(.7, t); g.gain.exponentialRampToValueAtTime(.001, t + .25);
   bp.connect(g); out(g, 0, .6 * .4, drumBus);
 }
-function cymbal(t, v) { // piatto: rumore acuto + armonici metallici
+function cymbal(t, v) { // piatto: campione vero di piatto sospeso (o sintetico se manca)
+  if (drum('cymbal', t, v * 1.1, 0, .35)) return;
   const s = noise(t, 2.2), hp = ac.createBiquadFilter(), g = ac.createGain();
   hp.type = 'highpass'; hp.frequency.value = 3200;
   g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(v * .4, t + .15); g.gain.exponentialRampToValueAtTime(.001, t + 2);
@@ -262,10 +335,11 @@ function cymbal(t, v) { // piatto: rumore acuto + armonici metallici
   out(g, 0, .5 * .4, drumBus);
 }
 function splash(t) { // SALTO: un grande "splash", più forte di tutto il resto
-  // 1) botto profondo
-  const o = ac.createOscillator(), og = ac.createGain();
+  // 1) botto profondo: grancassa da concerto vera (o sintetica)
+  const realBoom = drum('bass', t, 1.3, 0, .6, master);
+  const o = ac.createOscillator(), og = ac.createGain(); if (realBoom) og.gain.value = 0;
   o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(28, t + .7);
-  og.gain.setValueAtTime(1.1, t); og.gain.exponentialRampToValueAtTime(.001, t + 1.8);
+  if (!realBoom) { og.gain.setValueAtTime(1.1, t); og.gain.exponentialRampToValueAtTime(.001, t + 1.8) }
   o.connect(og); og.connect(master); o.start(t); o.stop(t + 1.9);
   // 2) schizzo d'acqua: rumore che scende di frequenza, aperto a destra e sinistra
   [-.8, .8].forEach((pan, i) => {
@@ -275,17 +349,19 @@ function splash(t) { // SALTO: un grande "splash", più forte di tutto il resto
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.9, t + .02); g.gain.exponentialRampToValueAtTime(.001, t + 2.2);
     n.connect(bp); bp.connect(g); out(g, pan, 1.2);
   });
-  // 3) grande piatto lungo
+  // 3) grande piatto lungo: due piatti veri insieme (o sintetico)
+  if (drum('cymbal', t, 1.2, -.3, .8, master) & drum('crash', t + .01, .9, .3, .8, master)) { /* fatto */ } else {
   const c = noise(t, 3.5), hp = ac.createBiquadFilter(), cg = ac.createGain();
   hp.type = 'highpass'; hp.frequency.value = 2500;
   cg.gain.setValueAtTime(.55, t); cg.gain.exponentialRampToValueAtTime(.001, t + 3.3);
-  c.connect(hp); hp.connect(cg); out(cg, 0, 1);
+  c.connect(hp); hp.connect(cg); out(cg, 0, 1); }
   // 4) l'accordo del momento suonato tutto insieme, aperto su tre ottave
   const snd = $('sound').value;
   padMidi.forEach((m, i) => { voice(m + 12, t + i * .015, 1, (i - 1) * .7, snd, 1.4); voice(m + 24, t + .04 + i * .015, .8, (1 - i) * .7, snd, 1.4) });
   voice(padMidi[0] - 12, t, 1, 0, snd, 1.6);
 }
 function crash(t) {
+  if (drum('crash', t, .8, 0, .3)) { kick(t, 1); return }
   const s = noise(t, 1.6), hp = ac.createBiquadFilter(), g = ac.createGain();
   hp.type = 'highpass'; hp.frequency.value = 4000;
   g.gain.setValueAtTime(.4, t); g.gain.exponentialRampToValueAtTime(.001, t + 1.5);
@@ -330,7 +406,17 @@ const currentChord = () => isTree() ? treeChord : CLASSIC[chordIdx];
 const triadPcs = c => [c.pc, (c.pc + (c.minor ? 3 : 4)) % 12, (c.pc + 7) % 12];
 
 // condotta delle voci: ogni voce del pad va alla nota più vicina, così le note comuni restano ferme
-let padMidi = [48, 52, 55];
+let padMidi = [48, 52, 55], padVoices = [null, null, null];
+function padStrings(midis, t) { // accordi con archi veri: ogni voce che cambia nota entra in dissolvenza incrociata
+  if (!samplesReady) return false;
+  padOscs.forEach(o => o._g && (o._g.gain.value = 0));
+  midis.forEach((m, i) => {
+    const v = padVoices[i]; if (v && v.m === m) return;
+    const nv = loopVoice(m < 58 ? 'cello' : 'violins', m, t, padStrBus, .25); if (!nv) return;
+    stopVoice(v, t, .3); padVoices[i] = nv;
+  });
+  return true;
+}
 /* voce legata della mano destra: sempre accesa, scivola (glissato) da una nota all'altra */
 let lead = null;
 const LEAD_TIMBRE = {
@@ -347,16 +433,30 @@ function initLead() {
   const p = ac.createStereoPanner ? ac.createStereoPanner() : ac.createGain();
   g.connect(p); p.connect(melFilter);
   const send = ac.createGain(); send.gain.value = .9; p.connect(send); send.connect(revSend); send.connect(dlySend);
-  lead = { g, lp, oscs, p, vibG, timbre: null, midi: 72, on: false };
+  const sg = ac.createGain(); sg.gain.value = .9; sg.connect(g); // voce del violino vero
+  lead = { g, lp, oscs, p, vibG, sg, vln: null, timbre: null, midi: 72, on: false };
   setLeadTimbre($('sound').value); leadPitch(72, ac.currentTime, 0);
 }
+const leadIsViolin = () => samplesReady && lead.timbre !== 'Synth caldo' && !!BUF['violin/72'];
 function setLeadTimbre(name) {
-  if (lead.timbre === name) return; lead.timbre = name;
-  const T = LEAD_TIMBRE[name] || LEAD_TIMBRE.Cristallo;
-  lead.oscs.forEach((x, i) => { x.o.type = T.types[i]; x.a.gain.value = T.amp[i] * .32 * T.lvl });
+  const key = name + (samplesReady ? '+s' : '');
+  if (lead.key === key) return; lead.key = key; lead.timbre = name;
+  const T = LEAD_TIMBRE[name] || LEAD_TIMBRE.Cristallo, vl = leadIsViolin();
+  lead.oscs.forEach((x, i) => { x.o.type = T.types[i]; x.a.gain.value = vl ? 0 : T.amp[i] * .32 * T.lvl });
+  if (!vl && lead.vln) { stopVoice(lead.vln, ac.currentTime, .2); lead.vln = null }
   lead.lp.frequency.value = T.cut; leadPitch(lead.midi, ac.currentTime, 0);
 }
 function leadPitch(m, t, glide) { // glide = costante di tempo dello scivolamento in secondi
+  const from = lead.midi;
+  if (leadIsViolin()) { // glissato col violino vero: si allunga/accorcia il campione; se ci si allontana troppo si passa al campione vicino in dissolvenza
+    let v = lead.vln;
+    const near = nearest('violin', m);
+    if (!v || (near && near.base !== v.base && Math.abs(m - v.base) > 4)) {
+      const nv = loopVoice('violin', m, t, lead.sg, glide ? .06 : .12, glide ? from : m);
+      if (nv) { stopVoice(v, t, .15); lead.vln = v = nv }
+    }
+    if (v) { const r = midiHz(m) / midiHz(v.base); glide ? v.src.playbackRate.setTargetAtTime(r, t, glide) : v.src.playbackRate.setValueAtTime(r, t); v.m = m }
+  }
   lead.midi = m; const T = LEAD_TIMBRE[lead.timbre] || LEAD_TIMBRE.Cristallo, f = midiHz(m);
   lead.oscs.forEach((x, i) => glide ? x.o.frequency.setTargetAtTime(f * T.mult[i], t, glide) : x.o.frequency.setValueAtTime(f * T.mult[i], t));
 }
@@ -434,10 +534,10 @@ function playStep(s, t) {
   melFilter.frequency.setTargetAtTime(2600 * 2 ** (S.tilt * 2.2), t, .08);
   if (!active || S.still > .6) { lead.g.gain.setTargetAtTime(0, t, S.still > .6 ? .8 : .3); lead.on = false }
   if (!active) return;
-  if (s % 2 === 0) voiceLead(triadPcs(currentChord())).forEach((m, i) => { // il cambio d'accordo cade sull'ottavo, con passaggio rapido
+  if (s % 2 === 0) { const vm = voiceLead(triadPcs(currentChord())); if (!padStrings(vm, t)) vm.forEach((m, i) => { // il cambio d'accordo cade sull'ottavo, con passaggio rapido
     padOscs[i * 2].frequency.setTargetAtTime(midiHz(m), t, .05);
     padOscs[i * 2 + 1].frequency.setTargetAtTime(midiHz(m), t, .05);
-  });
+  }) }
   // MELODIA MANO DESTRA, legata e in glissato: una sola voce che scivola da una nota all'altra.
   // La velocità della mano aggiunge note: lenta = poche note lunghe, veloce = la voce scivola su ottavi e sedicesimi.
   const rate = sp => sp > 1.6 ? 2 : sp > .6 ? 4 : sp > .3 ? 8 : 0; // usato dalla mano sinistra
@@ -738,8 +838,11 @@ $('start').onclick = async () => {
     await ac.resume();
     voice(72, ac.currentTime + .02, .5, 0, $('sound').value); // sblocca l'audio su iOS e conferma che funziona
     $('load').style.display = 'grid'; $('loadtxt').textContent = 'Apro la fotocamera…';
+    let sTxt = '';
+    const sp = samplesReady ? null : loadSamples((d, n) => { sTxt = `Suoni: ${d} di ${n}`; $('loadtxt').textContent = 'Carico il riconoscimento del corpo e i suoni… ' + sTxt });
     await openCam();
-    if (!landmarker) { $('loadtxt').textContent = 'Carico il riconoscimento del corpo… (la prima volta ~10 MB)'; landmarker = await loadModel() }
+    if (!landmarker) { $('loadtxt').textContent = 'Carico il riconoscimento del corpo e i suoni… (la prima volta ~12 MB) ' + sTxt; landmarker = await loadModel() }
+    if (sp) { $('loadtxt').textContent = 'Carico i suoni… ' + sTxt; await sp }
     $('load').style.display = 'none'; $('intro').style.display = 'none'; $('hud').style.display = 'flex'; $('dock').style.display = 'flex';
     treeChord = HOME; Object.assign(TG, { cand: null, armed: true, prog: 0 });
     running = true; lastFrame = performance.now(); nextT = ac.currentTime + .1; step = 0;
@@ -754,7 +857,7 @@ $('start').onclick = async () => {
   }
   $('start').disabled = false;
 };
-$('back').onclick = () => { running = false; clearInterval(timer); if (lead) { lead.g.gain.setTargetAtTime(0, ac.currentTime, .1); lead.on = false } padBus?.gain.setTargetAtTime(0, ac.currentTime, .1); stream?.getTracks().forEach(t => t.stop()); stream = null; wake?.release?.(); $('hud').style.display = 'none'; $('dock').style.display = 'none'; $('tip').style.display = 'none'; $('intro').style.display = 'block' };
+$('back').onclick = () => { running = false; clearInterval(timer); padVoices.forEach((v, i) => { stopVoice(v, ac.currentTime, .2); padVoices[i] = null }); if (lead?.vln) { stopVoice(lead.vln, ac.currentTime, .2); lead.vln = null } if (lead) { lead.g.gain.setTargetAtTime(0, ac.currentTime, .1); lead.on = false } padBus?.gain.setTargetAtTime(0, ac.currentTime, .1); stream?.getTracks().forEach(t => t.stop()); stream = null; wake?.release?.(); $('hud').style.display = 'none'; $('dock').style.display = 'none'; $('tip').style.display = 'none'; $('intro').style.display = 'block' };
 $('flip').onclick = async () => { facing = facing === 'user' ? 'environment' : 'user'; setFacingUI(); save(); prev = null; try { await openCam() } catch { } };
 $('mute').onclick = () => { muted = !muted; master.gain.setTargetAtTime(muted ? 0 : .9, ac.currentTime, .05); $('wave').style.display = muted ? 'none' : ''; $('mute').setAttribute('aria-label', muted ? 'Riattiva audio' : 'Silenzia') };
 
