@@ -102,7 +102,7 @@ const MAPPING = [
   ['#ff8a3d', 'Gamba sinistra', 'Un calcio o un passo deciso suona la cassa. Alza il ginocchio per un tamburo grave.'],
   ['#e85dff', 'Gamba destra', 'Un calcio o un passo deciso suona il rullante. Alza il ginocchio per un tamburo acuto.'],
   ['#ffe66b', 'Battito di mani', 'Batti le mani davanti a te per un colpo di piatti.'],
-  ['#ff9ec7', 'Movimento e immobilità', 'Più ti muovi, più la musica si riempie e sale il tempo. Se ti fermi, si svuota e resta sospesa. Salta per un colpo di piatto.'],
+  ['#ff9ec7', 'Movimento e immobilità', 'Più ti muovi, più la musica si riempie e sale il tempo. Se ti fermi, si svuota e resta sospesa. Salta per un grande splash.'],
 ];
 const renderMap = () => { $('map').innerHTML = MAPPING.filter(r => !r[3] || r[3] === $('mode').value).map(([c, t, d]) => `<li><div class="ico" style="background:${c}22"><svg width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="${c}"/></svg></div><div><b>${t}</b><small>${d}</small></div></li>`).join('') };
 
@@ -238,6 +238,30 @@ function cymbal(t, v) { // piatto: rumore acuto + armonici metallici
   s.connect(hp); hp.connect(g);
   [523, 811, 1153, 1597].forEach(f => { const o = ac.createOscillator(); o.type = 'square'; o.frequency.value = f; const og = ac.createGain(); og.gain.value = .025; o.connect(og); og.connect(hp); o.start(t); o.stop(t + 2.1) });
   out(g, 0, .5 * .4, drumBus);
+}
+function splash(t) { // SALTO: un grande "splash", più forte di tutto il resto
+  // 1) botto profondo
+  const o = ac.createOscillator(), og = ac.createGain();
+  o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(28, t + .7);
+  og.gain.setValueAtTime(1.1, t); og.gain.exponentialRampToValueAtTime(.001, t + 1.8);
+  o.connect(og); og.connect(master); o.start(t); o.stop(t + 1.9);
+  // 2) schizzo d'acqua: rumore che scende di frequenza, aperto a destra e sinistra
+  [-.8, .8].forEach((pan, i) => {
+    const n = noise(t + i * .03, 2.4), bp = ac.createBiquadFilter(), g = ac.createGain();
+    bp.type = 'bandpass'; bp.Q.value = 1.4;
+    bp.frequency.setValueAtTime(7000, t); bp.frequency.exponentialRampToValueAtTime(700, t + 1.1);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.9, t + .02); g.gain.exponentialRampToValueAtTime(.001, t + 2.2);
+    n.connect(bp); bp.connect(g); out(g, pan, 1.2);
+  });
+  // 3) grande piatto lungo
+  const c = noise(t, 3.5), hp = ac.createBiquadFilter(), cg = ac.createGain();
+  hp.type = 'highpass'; hp.frequency.value = 2500;
+  cg.gain.setValueAtTime(.55, t); cg.gain.exponentialRampToValueAtTime(.001, t + 3.3);
+  c.connect(hp); hp.connect(cg); out(cg, 0, 1);
+  // 4) l'accordo del momento suonato tutto insieme, aperto su tre ottave
+  const snd = $('sound').value;
+  padMidi.forEach((m, i) => { voice(m + 12, t + i * .015, 1, (i - 1) * .7, snd, 1.4); voice(m + 24, t + .04 + i * .015, .8, (1 - i) * .7, snd, 1.4) });
+  voice(padMidi[0] - 12, t, 1, 0, snd, 1.6);
 }
 function crash(t) {
   const s = noise(t, 1.6), hp = ac.createBiquadFilter(), g = ac.createGain();
@@ -388,13 +412,12 @@ function playStep(s, t) {
   // batteria a strati secondo l'energia
   const e = S.energy;
   if (S.wake) { cymbal(t, .7); kick(t, 1); S.wake = false }
-  if (S.still > .5) { if (S.jump) S.jump = false; return } // fermo: niente batteria
+  if (S.still > .5) return // fermo: niente batteria
   const legsOff = performance.now() - S.lastLeg > 4000; // se non usi le gambe, una base leggera tiene il tempo
   if (legsOff && e > .25 && s % 8 === 0) kick(t, .6);
   if (e > .2 && s % 2 === 0) hat(t, s % 4 === 2 ? .9 : .5, false);
   if (e > .5 && s % 2 === 1) hat(t, .35, false);
   if (e > .75 && s === 14) hat(t, .6, true);
-  if (S.jump) { crash(t); S.jump = false }
 }
 
 /* ---------- visione ---------- */
@@ -461,7 +484,7 @@ function analyse(lm, dt) {
     // salto: i fianchi salgono rapidamente
     const hy = hipY; hipHist.push([performance.now(), hy]); while (hipHist.length > 12) hipHist.shift();
     const old = hipHist[0];
-    if (old && old[1] - hy > torso * .35 && performance.now() - (S.lastJump || 0) > 900) { S.jump = true; S.lastJump = performance.now(); hipHist = [] }
+    if (old && old[1] - hy > torso * .35 && performance.now() - (S.lastJump || 0) > 900) { S.lastJump = performance.now(); hipHist = []; trig('jump', () => splash(ac.currentTime + .005), 900) }
   }
   // TESTA: inclinazione (linea tra le orecchie) e cenno rapido
   const re = P(8), le = P(7), nose = P(0);
@@ -626,6 +649,13 @@ function draw(now) {
     cx.strokeStyle = `rgba(255,230,107,${fc})`; cx.lineWidth = 4; cx.shadowColor = '#ffe66b'; cx.shadowBlur = 30;
     for (let i = 0; i < 10; i++) { const an = i / 10 * 6.283, r1 = 18 + (1 - fc) * 30, r2 = r1 + 26; cx.beginPath(); cx.moveTo(mx + Math.cos(an) * r1, my + Math.sin(an) * r1); cx.lineTo(mx + Math.cos(an) * r2, my + Math.sin(an) * r2); cx.stroke() }
     cx.shadowBlur = 0;
+  }
+  // salto: lampo e onda che attraversa lo schermo
+  const fj = Math.max(0, 1 - (now - (S.flash.jump || 0)) / 900);
+  if (fj) {
+    cx.fillStyle = `rgba(255,236,200,${fj * fj * .35})`; cx.fillRect(0, 0, W, H);
+    const c0 = pts ? { x: (X(pts[23]) + X(pts[24])) / 2, y: (Y(pts[23]) + Y(pts[24])) / 2 } : { x: W / 2, y: H / 2 };
+    [0, .15, .3].forEach(d => { const a = Math.max(0, fj - d); if (!a) return; cx.strokeStyle = `rgba(53,208,192,${a})`; cx.lineWidth = 6 * a + 1; cx.beginPath(); cx.arc(c0.x, c0.y, (1 - a) * Math.max(W, H) * .9 + 20, 0, 7); cx.stroke() });
   }
   // HUD
   bpm = Math.round(lerp(bpm, 78 + S.energy * 60, .02));
