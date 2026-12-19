@@ -94,7 +94,10 @@ const MAPPING = [
   ['#35d0c0', 'Mano sinistra', 'Suona una seconda voce, più grave.'],
   ['#ffc94a', 'Passo a destra o a sinistra', 'Cambia l\'accordo di sottofondo.'],
   ['#b28cff', 'Braccia aperte', 'Il suono si apre e diventa più brillante.'],
-  ['#ff9ec7', 'Energia del corpo', 'Più ti muovi, più entra la batteria e sale il tempo. Salta per un colpo di piatto.'],
+  ['#7fd4ff', 'Testa', 'Inclinala a destra o a sinistra per cambiare il colore della melodia. Un cenno rapido in basso è un battito di mani.'],
+  ['#ff8a3d', 'Gamba sinistra', 'Un calcio o un passo deciso suona la cassa. Alza il ginocchio per un tamburo grave.'],
+  ['#e85dff', 'Gamba destra', 'Un calcio o un passo deciso suona il rullante. Alza il ginocchio per un tamburo acuto.'],
+  ['#ff9ec7', 'Energia del corpo', 'Più ti muovi, più entrano i piatti e sale il tempo. Salta per un colpo di piatto.'],
 ];
 $('map').innerHTML = MAPPING.map(([c, t, d]) => `<li><div class="ico" style="background:${c}22"><svg width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="${c}"/></svg></div><div><b>${t}</b><small>${d}</small></div></li>`).join('');
 
@@ -119,7 +122,7 @@ const save = () => { try { localStorage.setItem('hm', JSON.stringify({ scale: $(
 $('scale').onchange = $('sound').onchange = save;
 
 /* ---------- audio ---------- */
-let ac, master, revSend, dlySend, padBus, padFilter, padOscs = [], muted = false;
+let ac, melFilter, master, revSend, dlySend, padBus, padFilter, padOscs = [], muted = false;
 const midiHz = m => 440 * 2 ** ((m - 69) / 12);
 
 function impulse(sec) {
@@ -139,6 +142,8 @@ function initAudio() {
   dlySend = ac.createGain(); dlySend.gain.value = .22; fb.gain.value = .35; dlyOut.gain.value = .6;
   dlySend.connect(dly); dly.connect(fb); fb.connect(dly); dly.connect(dlyOut); dlyOut.connect(master); dlyOut.connect(revSend);
   dly.delayTime.value = .5;
+  melFilter = ac.createBiquadFilter(); melFilter.type = 'lowpass'; melFilter.frequency.value = 3000; melFilter.Q.value = 7;
+  melFilter.connect(master);
   dlySend._dly = dly;
   noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
   const nd = noiseBuf.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
@@ -151,10 +156,10 @@ function initAudio() {
     const g = ac.createGain(); g.gain.value = .05; o.connect(g); g.connect(padFilter); o.start(); padOscs.push(o);
   }
 }
-function out(node, pan, wet = 1) {
+function out(node, pan, wet = 1, dest = master) {
   const p = ac.createStereoPanner ? ac.createStereoPanner() : ac.createGain();
   if (p.pan) p.pan.value = Math.max(-1, Math.min(1, pan));
-  node.connect(p); p.connect(master);
+  node.connect(p); p.connect(dest);
   const s = ac.createGain(); s.gain.value = wet; p.connect(s); s.connect(revSend); s.connect(dlySend);
   return p;
 }
@@ -180,7 +185,7 @@ function voice(midi, t, vel, pan, sound) {
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .008); g.gain.exponentialRampToValueAtTime(.0008, t + 1.6);
     end = t + 1.7; [o1, o2, o3].forEach(o => o.stop(end));
   }
-  out(g, pan, .9);
+  out(g, pan, .9, melFilter);
 }
 function noise(t, dur) { const s = ac.createBufferSource(); s.buffer = noiseBuf; s.start(t, Math.random() * .5); s.stop(t + dur); return s }
 function kick(t, v) {
@@ -203,6 +208,18 @@ function snare(t, v) {
   const o = ac.createOscillator(), og = ac.createGain(); o.type = 'triangle'; o.frequency.value = 185;
   og.gain.setValueAtTime(v * .4, t); og.gain.exponentialRampToValueAtTime(.001, t + .1); o.connect(og); og.connect(master); o.start(t); o.stop(t + .12);
 }
+function tom(t, f, pan) {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.frequency.setValueAtTime(f * 1.6, t); o.frequency.exponentialRampToValueAtTime(f, t + .08);
+  g.gain.setValueAtTime(.8, t); g.gain.exponentialRampToValueAtTime(.001, t + .5);
+  o.connect(g); out(g, pan, .4); o.start(t); o.stop(t + .55);
+}
+function clap(t) {
+  const bp = ac.createBiquadFilter(), g = ac.createGain(); bp.type = 'bandpass'; bp.frequency.value = 1300; bp.Q.value = 1.2;
+  [0, .012, .024].forEach((d, i) => { const s = noise(t + d, i < 2 ? .02 : .2); s.connect(bp) });
+  g.gain.setValueAtTime(.7, t); g.gain.exponentialRampToValueAtTime(.001, t + .25);
+  bp.connect(g); out(g, 0, .6);
+}
 function crash(t) {
   const s = noise(t, 1.6), hp = ac.createBiquadFilter(), g = ac.createGain();
   hp.type = 'highpass'; hp.frequency.value = 4000;
@@ -215,6 +232,7 @@ const S = {
   present: false, lastSeen: 0,
   rY: .5, lY: .5, rX: .5, lX: .5, rSpd: 0, lSpd: 0,
   cx: .5, spread: 0, energy: 0, armsUp: 0, jump: false,
+  tilt: 0, lastLeg: -1e9, legArm: { l: true, r: true }, kneeUp: { l: false, r: false }, nodArm: true, flash: {},
 };
 const CHORDS = [[0, 'I', [0, 4, 7]], [9, 'vi', [0, 3, 7]], [5, 'IV', [0, 4, 7]], [7, 'V', [0, 4, 7]]];
 let chordIdx = 0, chordCand = 0, chordSince = 0;
@@ -243,6 +261,7 @@ function playStep(s, t) {
   padBus.gain.setTargetAtTime(active ? .55 : 0, t, .6);
   padFilter.frequency.setTargetAtTime(300 + S.spread * 3200 + S.energy * 800, t, .15);
   revSend.gain.setTargetAtTime(.2 + S.armsUp * .55, t, .3);
+  melFilter.frequency.setTargetAtTime(2600 * 2 ** (S.tilt * 2.2), t, .08);
   if (!active) return;
   const [rootOff, , triad] = CHORDS[chordIdx];
   if (s % 4 === 0) triad.forEach((iv, i) => {
@@ -264,11 +283,11 @@ function playStep(s, t) {
   }
   // batteria a strati secondo l'energia
   const e = S.energy;
-  if (e > .18 && s % 4 === 0) kick(t, s === 0 ? .9 : .7);
-  if (e > .3 && s % 2 === 0) hat(t, s % 4 === 2 ? .9 : .5, false);
-  if (e > .45 && (s === 4 || s === 12)) snare(t, .9);
-  if (e > .65 && s % 2 === 1) hat(t, .35, false);
-  if (e > .8 && s === 14) kick(t, .6);
+  const legsOff = performance.now() - S.lastLeg > 4000; // se non usi le gambe, una base leggera tiene il tempo
+  if (legsOff && e > .25 && s % 8 === 0) kick(t, .6);
+  if (e > .2 && s % 2 === 0) hat(t, s % 4 === 2 ? .9 : .5, false);
+  if (e > .5 && s % 2 === 1) hat(t, .35, false);
+  if (e > .75 && s === 14) hat(t, .6, true);
   if (S.jump) { crash(t); S.jump = false }
 }
 
@@ -290,6 +309,11 @@ async function openCam() {
   video.srcObject = stream; await video.play();
 }
 const lerp = (a, b, k) => a + (b - a) * k;
+const lastTrig = {};
+function trig(who, fn) { // suono immediato con piccolo intervallo minimo, e un lampo sullo schermo
+  const n = performance.now(); if (n - (lastTrig[who] || 0) < 160 || !ac || !running) return;
+  lastTrig[who] = n; S.flash[who] = n; fn();
+}
 function analyse(lm, dt) {
   // lm: 33 punti normalizzati. Se la fotocamera è frontale specchiamo x così "destra" è la tua destra.
   const m = facing === 'user';
@@ -318,6 +342,35 @@ function analyse(lm, dt) {
     const old = hipHist[0];
     if (old && old[1] - hy > torso * .35 && performance.now() - (S.lastJump || 0) > 900) { S.jump = true; S.lastJump = performance.now(); hipHist = [] }
   }
+  // TESTA: inclinazione (linea tra le orecchie) e cenno rapido
+  const re = P(8), le = P(7), nose = P(0);
+  if (re.v > .4 && le.v > .4) {
+    const [e1, e2] = re.x > le.x ? [le, re] : [re, le]; // orecchio a sinistra e a destra sullo schermo
+    const roll = Math.atan2(e2.y - e1.y, e2.x - e1.x); // >0 testa inclinata verso destra sullo schermo
+    S.tilt = lerp(S.tilt, Math.max(-1, Math.min(1, roll / .45)), k);
+  }
+  if (prev && nose.v > .5) {
+    const vy = (nose.y - prev.all[0].y) / torso / dt; // positivo = la testa scende
+    if (S.nodArm && vy > 1.6) { trig('head', () => clap(ac.currentTime + .005)); S.nodArm = false }
+    if (vy < .5) S.nodArm = true;
+  }
+  // GAMBE: calcio/passo deciso (caviglia veloce) e ginocchio alzato
+  if (prev) [['l', 27, 25, lh], ['r', 28, 26, rh]].forEach(([side, ai, ki, hip]) => {
+    const a = P(ai), kn = P(ki), pa = prev.all[ai];
+    if (a.v > .5 && pa.v > .5) {
+      const spd = Math.hypot(a.x - pa.x, a.y - pa.y) / torso / dt;
+      if (S.legArm[side] && spd > 2.4) {
+        trig(side, () => side === 'l' ? kick(ac.currentTime + .005, 1) : snare(ac.currentTime + .005, 1));
+        S.legArm[side] = false; S.lastLeg = performance.now();
+      }
+      if (spd < 1) S.legArm[side] = true;
+    }
+    if (kn.v > .5) {
+      const up = kn.y < hip.y + torso * .45;
+      if (up && !S.kneeUp[side]) { trig(side, () => tom(ac.currentTime + .005, side === 'l' ? 95 : 165, side === 'l' ? -.4 : .4)); S.lastLeg = performance.now() }
+      S.kneeUp[side] = up;
+    }
+  });
   S.cx = lerp(S.cx, (rh.x + lh.x) / 2, k * .5);
   S.spread = lerp(S.spread, Math.max(0, Math.min(1, (Math.abs(rw.x - lw.x) / shW - 1) / 3)), k);
   S.armsUp = lerp(S.armsUp, rw.y < rs.y - torso * .3 && lw.y < ls.y - torso * .3 ? 1 : 0, .05);
@@ -375,7 +428,18 @@ function draw(now) {
     cx.lineCap = 'round'; cx.lineWidth = 5; cx.strokeStyle = '#f4eee6'; cx.shadowColor = '#ff6b4a'; cx.shadowBlur = glow;
     cx.beginPath(); BONES.forEach(([a, b]) => { if (pts[a].v > .3 && pts[b].v > .3) { cx.moveTo(X(pts[a]), Y(pts[a])); cx.lineTo(X(pts[b]), Y(pts[b])) } }); cx.stroke();
     cx.shadowBlur = 0;
-    const head = pts[0]; if (head.v > .3) { cx.beginPath(); cx.arc(X(head), Y(head), 18 + S.energy * 10, 0, 7); cx.stroke() }
+    const fl = w => Math.max(0, 1 - (now - (S.flash[w] || 0)) / 250);
+    const head = pts[0]; if (head.v > .3) {
+      const hue = 200 - S.tilt * 80, f = fl('head');
+      cx.strokeStyle = `hsl(${hue} 90% 65%)`; cx.shadowColor = cx.strokeStyle; cx.shadowBlur = 14 + f * 30; cx.lineWidth = 5 + f * 6;
+      cx.beginPath(); cx.arc(X(head), Y(head), 20 + S.energy * 10 + f * 12, 0, 7); cx.stroke(); cx.shadowBlur = 0;
+    }
+    [['l', 27, 25, '#ff8a3d'], ['r', 28, 26, '#e85dff']].forEach(([w, ai, ki, c]) => {
+      const f = fl(w); if (!f || pts[ai].v < .3) return;
+      cx.fillStyle = c; cx.globalAlpha = f; cx.shadowColor = c; cx.shadowBlur = 30;
+      cx.beginPath(); cx.arc(X(pts[ai]), Y(pts[ai]), 16 + (1 - f) * 40, 0, 7); cx.fill();
+      cx.globalAlpha = 1; cx.shadowBlur = 0;
+    });
     [['r', 16, '#ff6b4a'], ['l', 15, '#35d0c0']].forEach(([k, i, c]) => {
       const p = pts[i]; trails[k].push({ x: X(p), y: Y(p), t: now }); while (trails[k].length > 24) trails[k].shift();
       cx.strokeStyle = c; cx.shadowColor = c; cx.shadowBlur = 14;
