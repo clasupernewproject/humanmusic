@@ -101,7 +101,8 @@ const MAPPING = [
   ['#7fd4ff', 'Testa', 'Inclinala a destra o a sinistra per cambiare il colore della melodia. Un cenno rapido in basso è un battito di mani.'],
   ['#ff8a3d', 'Gamba sinistra', 'Un calcio o un passo deciso suona la cassa. Alza il ginocchio per un tamburo grave.'],
   ['#e85dff', 'Gamba destra', 'Un calcio o un passo deciso suona il rullante. Alza il ginocchio per un tamburo acuto.'],
-  ['#ff9ec7', 'Energia del corpo', 'Più ti muovi, più entrano i piatti e sale il tempo. Salta per un colpo di piatto.'],
+  ['#ffe66b', 'Battito di mani', 'Batti le mani davanti a te per un colpo di piatti.'],
+  ['#ff9ec7', 'Movimento e immobilità', 'Più ti muovi, più la musica si riempie e sale il tempo. Se ti fermi, si svuota e resta sospesa. Salta per un colpo di piatto.'],
 ];
 const renderMap = () => { $('map').innerHTML = MAPPING.filter(r => !r[3] || r[3] === $('mode').value).map(([c, t, d]) => `<li><div class="ico" style="background:${c}22"><svg width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="${c}"/></svg></div><div><b>${t}</b><small>${d}</small></div></li>`).join('') };
 
@@ -230,6 +231,14 @@ function clap(t) {
   g.gain.setValueAtTime(.7, t); g.gain.exponentialRampToValueAtTime(.001, t + .25);
   bp.connect(g); out(g, 0, .6 * .4, drumBus);
 }
+function cymbal(t, v) { // piatto: rumore acuto + armonici metallici
+  const s = noise(t, 2.2), hp = ac.createBiquadFilter(), g = ac.createGain();
+  hp.type = 'highpass'; hp.frequency.value = 3200;
+  g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(v * .4, t + .15); g.gain.exponentialRampToValueAtTime(.001, t + 2);
+  s.connect(hp); hp.connect(g);
+  [523, 811, 1153, 1597].forEach(f => { const o = ac.createOscillator(); o.type = 'square'; o.frequency.value = f; const og = ac.createGain(); og.gain.value = .025; o.connect(og); og.connect(hp); o.start(t); o.stop(t + 2.1) });
+  out(g, 0, .5 * .4, drumBus);
+}
 function crash(t) {
   const s = noise(t, 1.6), hp = ac.createBiquadFilter(), g = ac.createGain();
   hp.type = 'highpass'; hp.frequency.value = 4000;
@@ -241,7 +250,7 @@ function crash(t) {
 const S = {
   present: false, lastSeen: 0,
   rY: .5, lY: .5, rX: .5, lX: .5, rSpd: 0, lSpd: 0,
-  cx: .5, spread: 0, energy: 0, armsUp: 0, jump: false,
+  cx: .5, spread: 0, energy: 0, still: 0, wake: false, clapArm: true, handD: null, armsUp: 0, jump: false,
   tilt: 0, lastLeg: -1e9, legArm: { l: true, r: true }, legHot: { l: 0, r: 0 }, legV: { l: { x: 0, y: 0 }, r: { x: 0, y: 0 } }, kneeUp: { l: false, r: false }, nodArm: true, flash: {},
 };
 const CHORDS = [[0, 'I', [0, 4, 7]], [9, 'vi', [0, 3, 7]], [5, 'IV', [0, 4, 7]], [7, 'V', [0, 4, 7]]];
@@ -337,9 +346,11 @@ function playStep(s, t) {
   const sound = $('sound').value, now = performance.now();
   const active = S.present && now - S.lastSeen < 600;
   // pad: segue la presenza
-  padBus.gain.setTargetAtTime(active ? 1.1 : 0, t, .6);
-  padFilter.frequency.setTargetAtTime(300 + S.spread * 3200 + S.energy * 800, t, .15);
-  revSend.gain.setTargetAtTime(.2 + S.armsUp * .55, t, .3);
+  // contrasto movimento / immobilità: da fermo la musica si svuota, si scurisce e resta sospesa nel riverbero
+  const mv = 1 - S.still;
+  padBus.gain.setTargetAtTime(active ? .3 + mv * (.85 + S.energy * .4) : 0, t, S.still > .5 ? .5 : .12);
+  padFilter.frequency.setTargetAtTime(220 + mv * (250 + S.spread * 3200 + S.energy * 1600), t, .12);
+  revSend.gain.setTargetAtTime(.2 + S.armsUp * .55 + S.still * .35, t, .3);
   melFilter.frequency.setTargetAtTime(2600 * 2 ** (S.tilt * 2.2), t, .08);
   if (!active) return;
   if (s % 2 === 0) voiceLead(triadPcs(currentChord())).forEach((m, i) => { // il cambio d'accordo cade sull'ottavo, con passaggio rapido
@@ -361,6 +372,8 @@ function playStep(s, t) {
   }
   // batteria a strati secondo l'energia
   const e = S.energy;
+  if (S.wake) { cymbal(t, .7); kick(t, 1); S.wake = false }
+  if (S.still > .5) { if (S.jump) S.jump = false; return } // fermo: niente batteria
   const legsOff = performance.now() - S.lastLeg > 4000; // se non usi le gambe, una base leggera tiene il tempo
   if (legsOff && e > .25 && s % 8 === 0) kick(t, .6);
   if (e > .2 && s % 2 === 0) hat(t, s % 4 === 2 ? .9 : .5, false);
@@ -418,7 +431,18 @@ function analyse(lm, dt) {
     let tot = 0; const ids = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
     ids.forEach(i => { const a = P(i), b = prev.all[i]; tot += Math.hypot(a.x - b.x, a.y - b.y) });
     const eNow = Math.min(1, tot / ids.length / torso / dt / 1.2);
-    S.energy = lerp(S.energy, eNow, eNow > S.energy ? .08 : .02);
+    S.energy = lerp(S.energy, eNow, eNow > S.energy ? .15 : .05);
+    // IMMOBILITÀ: sale in circa un secondo se stai fermo, crolla appena ti muovi
+    const wasStill = S.still;
+    S.still = eNow < .06 ? Math.min(1, S.still + dt * 1.1) : eNow > .12 ? Math.max(0, S.still - dt * 4) : S.still;
+    if (wasStill > .85 && S.still < .5) S.wake = true; // ripartenza dopo una pausa: accento
+    // BATTITO DI MANI: i polsi si avvicinano velocemente fino quasi a toccarsi
+    if (rw.v > .5 && lw.v > .5) {
+      const d = Math.hypot(rw.x - lw.x, rw.y - lw.y) / shW, closing = S.handD == null ? 0 : (S.handD - d) * shW / torso / dt;
+      if (S.clapArm && d < .55 && closing > 2) { trig('clap', () => cymbal(ac.currentTime + .005, .9), 250); S.clapArm = false }
+      if (d > 1) S.clapArm = true;
+      S.handD = d;
+    } else S.handD = null;
     // salto: i fianchi salgono rapidamente
     const hy = hipY; hipHist.push([performance.now(), hy]); while (hipHist.length > 12) hipHist.shift();
     const old = hipHist[0];
@@ -490,7 +514,7 @@ function frame() {
     const ts = Math.max(lastTs + 1, Math.round(now)); lastTs = ts;
     let res; try { res = landmarker.detectForVideo(video, ts) } catch { }
     if (res && res.landmarks && res.landmarks[0]) { pts = analyse(res.landmarks[0], dt); S.present = true; S.lastSeen = now }
-    else if (now - S.lastSeen > 600) { S.present = false; pts = null; prev = null; S.energy *= .95; S.rSpd *= .8; S.lSpd *= .8 }
+    else if (now - S.lastSeen > 600) { S.present = false; pts = null; prev = null; S.handD = null; S.energy *= .95; S.rSpd *= .8; S.lSpd *= .8 }
   }
   draw(now);
 }
@@ -535,7 +559,7 @@ function draw(now) {
   const g = fit(), m = facing === 'user';
   cx.fillStyle = '#14101f'; cx.fillRect(0, 0, W, H);
   if (video.readyState >= 2) {
-    cx.save(); cx.globalAlpha = .38;
+    cx.save(); cx.globalAlpha = .38 * (1 - S.still * .65); // da fermo la scena si spegne
     if (m) { cx.translate(W, 0); cx.scale(-1, 1) }
     cx.drawImage(video, g.ox, g.oy, g.vw * g.s, g.vh * g.s); cx.restore();
   }
@@ -579,6 +603,14 @@ function draw(now) {
     const p = pts[r.who === 'r' ? 16 : 15];
     cx.strokeStyle = r.who === 'r' ? `rgba(255,107,74,${1 - a})` : `rgba(53,208,192,${1 - a})`; cx.lineWidth = 3;
     cx.beginPath(); cx.arc(X(p), Y(p), 14 + a * 70, 0, 7); cx.stroke();
+  }
+  // lampo dorato tra le mani quando batti le mani
+  const fc = Math.max(0, 1 - (now - (S.flash.clap || 0)) / 400);
+  if (fc && pts) {
+    const a = pts[16], b = pts[15], mx = (X(a) + X(b)) / 2, my = (Y(a) + Y(b)) / 2;
+    cx.strokeStyle = `rgba(255,230,107,${fc})`; cx.lineWidth = 4; cx.shadowColor = '#ffe66b'; cx.shadowBlur = 30;
+    for (let i = 0; i < 10; i++) { const an = i / 10 * 6.283, r1 = 18 + (1 - fc) * 30, r2 = r1 + 26; cx.beginPath(); cx.moveTo(mx + Math.cos(an) * r1, my + Math.sin(an) * r1); cx.lineTo(mx + Math.cos(an) * r2, my + Math.sin(an) * r2); cx.stroke() }
+    cx.shadowBlur = 0;
   }
   // HUD
   bpm = Math.round(lerp(bpm, 78 + S.energy * 60, .02));
