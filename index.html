@@ -93,7 +93,7 @@ const $ = id => document.getElementById(id);
 const MAPPING = [
   ['#ff6b4a', 'Mano destra', 'Più in alto la alzi, più acuta è la melodia, che scivola da una nota all\'altra. Più la muovi veloce, più note aggiunge.'],
   ['#35d0c0', 'Mano sinistra', 'Suona una seconda voce, più grave.'],
-  ['#ffc94a', 'Passo a destra o a sinistra', 'Cambia l\'accordo di sottofondo.', 'passo'],
+  ['#ffc94a', 'Testa a destra o a sinistra', 'Lo schermo è diviso in quattro fasce: la fascia dove si trova la tua testa sceglie l\'accordo di sottofondo.', 'passo'],
   ['#ffc94a', 'Una mano tenuta sopra la testa', 'Sposta l\'accordo di sottofondo su un ramo vicino dell\'albero: la destra verso la relativa (Do → Lam), la sinistra verso Mim. Abbassa la mano prima del passo successivo.', 'albero'],
   ['#b28cff', 'Entrambe le mani sopra la testa', 'Maggiore e minore si scambiano (Do ↔ Dom), e il suono si apre in un riverbero ampio.', 'albero'],
   ['#f4eee6', 'Mani giunte davanti al petto', 'Torni a casa, sull\'accordo di Do.', 'albero'],
@@ -560,7 +560,7 @@ function analyse(lm, dt) {
       }
     });
   }
-  S.cx = lerp(S.cx, (rh.x + lh.x) / 2, k);
+  S.cx = lerp(S.cx, nose.v > .5 ? nose.x : (rh.x + lh.x) / 2, k); // la TESTA sceglie l'accordo (se non si vede, i fianchi)
   S.spread = lerp(S.spread, Math.max(0, Math.min(1, (Math.abs(rw.x - lw.x) / shW - 1) / 3)), k);
   S.armsUp = lerp(S.armsUp, rw.y < rs.y - torso * .3 && lw.y < ls.y - torso * .3 ? 1 : 0, .05);
   if (isTree()) treeGesture(rw, lw, rs, ls, hipY, nose, shW, torso);
