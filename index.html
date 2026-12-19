@@ -239,7 +239,7 @@ const S = {
   present: false, lastSeen: 0,
   rY: .5, lY: .5, rX: .5, lX: .5, rSpd: 0, lSpd: 0,
   cx: .5, spread: 0, energy: 0, armsUp: 0, jump: false,
-  tilt: 0, lastLeg: -1e9, legArm: { l: true, r: true }, kneeUp: { l: false, r: false }, nodArm: true, flash: {},
+  tilt: 0, lastLeg: -1e9, legArm: { l: true, r: true }, legHot: { l: 0, r: 0 }, legV: { l: { x: 0, y: 0 }, r: { x: 0, y: 0 } }, kneeUp: { l: false, r: false }, nodArm: true, flash: {},
 };
 const CHORDS = [[0, 'I', [0, 4, 7]], [9, 'vi', [0, 3, 7]], [5, 'IV', [0, 4, 7]], [7, 'V', [0, 4, 7]]];
 let chordIdx = 0, chordCand = 0, chordSince = 0;
@@ -266,7 +266,7 @@ const DIST = (() => { // passi minimi da Do per ognuno dei 24 accordi
 })();
 let treeChord = HOME;
 const TG = { cand: null, since: 0, armed: true, prog: 0 };
-const HOLD = 650; // ms di gesto tenuto prima che l'accordo cambi
+const HOLD = 400; // ms di gesto tenuto prima che l'accordo cambi
 const isTree = () => $('mode').value === 'albero';
 const currentChord = () => isTree() ? treeChord : CLASSIC[chordIdx];
 const triadPcs = c => [c.pc, (c.pc + (c.minor ? 3 : 4)) % 12, (c.pc + 7) % 12];
@@ -339,9 +339,9 @@ function playStep(s, t) {
   revSend.gain.setTargetAtTime(.2 + S.armsUp * .55, t, .3);
   melFilter.frequency.setTargetAtTime(2600 * 2 ** (S.tilt * 2.2), t, .08);
   if (!active) return;
-  if (s % 4 === 0) voiceLead(triadPcs(currentChord())).forEach((m, i) => { // il cambio d'accordo cade sempre sul battito
-    padOscs[i * 2].frequency.setTargetAtTime(midiHz(m), t, .25);
-    padOscs[i * 2 + 1].frequency.setTargetAtTime(midiHz(m), t, .25);
+  if (s % 2 === 0) voiceLead(triadPcs(currentChord())).forEach((m, i) => { // il cambio d'accordo cade sull'ottavo, con passaggio rapido
+    padOscs[i * 2].frequency.setTargetAtTime(midiHz(m), t, .05);
+    padOscs[i * 2 + 1].frequency.setTargetAtTime(midiHz(m), t, .05);
   });
   // melodia mano destra: più veloce = note più fitte
   const rate = sp => sp > 1.6 ? 1 : sp > .8 ? 2 : sp > .35 ? 4 : 0;
@@ -385,8 +385,12 @@ async function openCam() {
 }
 const lerp = (a, b, k) => a + (b - a) * k;
 const lastTrig = {};
-function trig(who, fn) { // suono immediato con piccolo intervallo minimo, e un lampo sullo schermo
-  const n = performance.now(); if (n - (lastTrig[who] || 0) < 160 || !ac || !running) return;
+function onGrid() { // prossimo sedicesimo della griglia del sequencer, così i colpi vanno a tempo
+  const sd = 60 / bpm / 4, now = ac.currentTime + .005;
+  return Math.max(now, nextT - Math.floor((nextT - now) / sd) * sd);
+}
+function trig(who, fn, gap = 160) { // suono con intervallo minimo, e un lampo sullo schermo
+  const n = performance.now(); if (n - (lastTrig[who] || 0) < gap || !ac || !running) return;
   lastTrig[who] = n; S.flash[who] = n; fn();
 }
 function analyse(lm, dt) {
@@ -429,24 +433,33 @@ function analyse(lm, dt) {
     if (S.nodArm && vy > 1.6) { trig('head', () => clap(ac.currentTime + .005)); S.nodArm = false }
     if (vy < .5) S.nodArm = true;
   }
-  // GAMBE: calcio/passo deciso (caviglia veloce) e ginocchio alzato
-  if (prev) [['l', 27, 25, lh], ['r', 28, 26, rh]].forEach(([side, ai, ki, hip]) => {
-    const a = P(ai), kn = P(ki), pa = prev.all[ai];
-    if (a.v > .5 && pa.v > .5) {
-      const spd = Math.hypot(a.x - pa.x, a.y - pa.y) / torso / dt;
-      if (S.legArm[side] && spd > 2.4) {
-        trig(side, () => side === 'l' ? kick(ac.currentTime + .005, 1) : snare(ac.currentTime + .005, 1));
-        S.legArm[side] = false; S.lastLeg = performance.now();
+  // GAMBE: calcio/passo deciso e ginocchio alzato.
+  // Per evitare scatti a caso: conta solo il movimento della caviglia rispetto ai fianchi (non lo spostamento di tutto il corpo),
+  // deve essere veloce per 2 fotogrammi di fila, con punti ben visibili, e i colpi cadono sul sedicesimo successivo.
+  if (prev) {
+    const hipNow = { x: (rh.x + lh.x) / 2, y: hipY }, hipPrev = prev.hip;
+    [['l', 27, 25, lh], ['r', 28, 26, rh]].forEach(([side, ai, ki, hip]) => {
+      const a = P(ai), kn = P(ki), pa = prev.all[ai];
+      if (a.v > .75 && pa.v > .75 && hipPrev) {
+        const dx = (a.x - pa.x) - (hipNow.x - hipPrev.x), dy = (a.y - pa.y) - (hipNow.y - hipPrev.y);
+        // velocità media su pochi fotogrammi: il tremolio si annulla, un calcio vero no
+        const v = S.legV[side]; v.x = lerp(v.x, dx / torso / dt, .5); v.y = lerp(v.y, dy / torso / dt, .5);
+        const spd = Math.hypot(v.x, v.y);
+        S.legHot[side] = spd > 2.6 ? S.legHot[side] + 1 : 0;
+        if (S.legArm[side] && S.legHot[side] >= 2) {
+          trig(side, () => side === 'l' ? kick(onGrid(), .75) : snare(onGrid(), .6), 280);
+          S.legArm[side] = false; S.lastLeg = performance.now();
+        }
+        if (spd < .7) S.legArm[side] = true;
+      } else S.legHot[side] = 0;
+      if (kn.v > .75) {
+        const lift = (kn.y - hip.y) / torso; // in piedi ~0.9, ginocchio alzato < 0.3
+        if (!S.kneeUp[side] && lift < .3) { S.kneeUp[side] = true; trig(side + 'k', () => tom(onGrid(), side === 'l' ? 95 : 165, side === 'l' ? -.4 : .4), 400); S.lastLeg = performance.now() }
+        else if (S.kneeUp[side] && lift > .6) S.kneeUp[side] = false;
       }
-      if (spd < 1) S.legArm[side] = true;
-    }
-    if (kn.v > .5) {
-      const up = kn.y < hip.y + torso * .45;
-      if (up && !S.kneeUp[side]) { trig(side, () => tom(ac.currentTime + .005, side === 'l' ? 95 : 165, side === 'l' ? -.4 : .4)); S.lastLeg = performance.now() }
-      S.kneeUp[side] = up;
-    }
-  });
-  S.cx = lerp(S.cx, (rh.x + lh.x) / 2, k * .5);
+    });
+  }
+  S.cx = lerp(S.cx, (rh.x + lh.x) / 2, k);
   S.spread = lerp(S.spread, Math.max(0, Math.min(1, (Math.abs(rw.x - lw.x) / shW - 1) / 3)), k);
   S.armsUp = lerp(S.armsUp, rw.y < rs.y - torso * .3 && lw.y < ls.y - torso * .3 ? 1 : 0, .05);
   if (isTree()) treeGesture(rw, lw, rs, ls, hipY, nose, shW, torso);
@@ -454,10 +467,10 @@ function analyse(lm, dt) {
   else {
   const zone = Math.max(0, Math.min(3, Math.floor(S.cx * 4)));
   if (zone !== chordCand) { chordCand = zone; chordSince = performance.now() }
-  else if (zone !== chordIdx && performance.now() - chordSince > 350) chordIdx = zone;
+  else if (zone !== chordIdx && performance.now() - chordSince > 120) chordIdx = zone;
   }
   const all = []; for (let i = 0; i < 33; i++) all.push(P(i));
-  prev = { rw, lw, all };
+  prev = { rw, lw, all, hip: { x: (rh.x + lh.x) / 2, y: hipY } };
   return all;
 }
 
