@@ -73,7 +73,7 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--gold);outline-
     <div><label for="scale">Scala</label><select id="scale"></select></div>
     <div><label for="sound">Suono</label><select id="sound"></select></div>
   </div>
-  <div style="margin-bottom:14px"><label for="mode">Accordi</label><select id="mode"><option value="albero">Albero degli accordi (con le mani)</option><option value="passo">Quattro accordi fissi (con il passo)</option></select></div>
+  <div style="margin-bottom:14px"><label for="mode">Accordi</label><select id="mode"><option value="rotazione">Albero con le rotazioni delle mani</option><option value="albero">Albero degli accordi (con le mani)</option><option value="passo">Quattro accordi fissi (con il passo)</option></select></div>
   <label>Fotocamera</label>
   <div class="seg" id="facing"><button type="button" data-f="user" aria-pressed="true">Frontale</button><button type="button" data-f="environment" aria-pressed="false">Posteriore</button></div>
   <button class="go" id="start" type="button">Inizia a suonare</button>
@@ -111,6 +111,9 @@ const MAPPING = [
   ['#ffc94a', 'Una mano tenuta sopra la testa', 'Sposta l\'accordo di sottofondo su un ramo vicino dell\'albero: la destra verso la relativa (Do → Lam), la sinistra verso Mim. Abbassa la mano prima del passo successivo.', 'albero'],
   ['#b28cff', 'Entrambe le mani sopra la testa', 'Maggiore e minore si scambiano (Do ↔ Dom), e il suono si apre in un riverbero ampio.', 'albero'],
   ['#f4eee6', 'Mani giunte davanti al petto', 'Torni a casa, sull\'accordo di Do.', 'albero'],
+  ['#ffc94a', 'Mano destra: un giro in senso orario', 'Fa avanzare gli accordi di un passo lungo il ramo dell\'albero. Un giro antiorario torna indietro di un passo. La melodia continua a seguire la mano.', 'rotazione'],
+  ['#35d0c0', 'Mano sinistra: un giro orario o antiorario', 'Sceglie il ramo: orario = ramo in salita (Do → Mim → Sol → Sim…), antiorario = ramo in discesa (Do → Lam → Fa → Rem…).', 'rotazione'],
+  ['#f4eee6', 'Mani giunte davanti al petto', 'Torni a casa, sull\'accordo di Do.', 'rotazione'],
   ['#b28cff', 'Braccia aperte', 'Il suono si apre e diventa più brillante.'],
   ['#7fd4ff', 'Testa', 'Inclinala a destra o a sinistra per cambiare il colore della melodia. Un cenno rapido in basso è un battito di mani.'],
   ['#ff8a3d', 'Gamba sinistra', 'Un calcio o un passo deciso suona la cassa. Alza il ginocchio per un tamburo grave.'],
@@ -401,7 +404,91 @@ const DIST = (() => { // passi minimi da Do per ognuno dei 24 accordi
 let treeChord = HOME;
 const TG = { cand: null, since: 0, armed: true, prog: 0 };
 const HOLD = 400; // ms di gesto tenuto prima che l'accordo cambi
-const isTree = () => $('mode').value === 'albero';
+const isTree = () => $('mode').value !== 'passo';
+/* ---------- albero con le rotazioni: la destra avanza lungo il ramo, la sinistra sceglie il ramo ----------
+   Ramo in salita: maggiore → L, minore → R  (Do → Mim → Sol → Sim → Re …)
+   Ramo in discesa: maggiore → R, minore → L (Do → Lam → Fa → Rem → Si♭ …) */
+const BRANCH = { up: c => c.minor ? PLR.R(c) : PLR.L(c), down: c => c.minor ? PLR.L(c) : PLR.R(c) };
+const SPIN = { branch: 'up', hist: [], r: { pts: [], prog: 0, dir: 0, last: 0 }, l: { pts: [], prog: 0, dir: 0, last: 0 } };
+const FULL = Math.PI * 1.7; // basta circa l'85% di un giro
+function spinTrack(h, p, torso, now) { // accumula l'angolo percorso dal polso attorno al centro del suo stesso percorso
+  if (!p || p.v < .4) { h.pts.length = 0; h.prog = 0; return 0 }
+  if (now - h.last < 400) { h.pts.length = 0; h.prog = 0; return 0 } // dopo un giro riconosciuto si riparte da zero
+  h.pts.push({ x: p.x / torso, y: p.y / torso, t: now });
+  while (h.pts.length && now - h.pts[0].t > 1400) h.pts.shift();
+  if (h.pts.length < 8) { h.prog = 0; return 0 }
+  let cxm = 0, cym = 0; h.pts.forEach(q => { cxm += q.x; cym += q.y }); cxm /= h.pts.length; cym /= h.pts.length;
+  // area "spazzata" dal polso: un cerchio vero accumula area sempre nello stesso verso,
+  // un movimento avanti e indietro (saluto, tremolio) si annulla
+  let area = 0, rad = 0;
+  for (let i = 1; i < h.pts.length; i++) {
+    const ax = h.pts[i - 1].x - cxm, ay = h.pts[i - 1].y - cym, bx = h.pts[i].x - cxm, by = h.pts[i].y - cym;
+    area += (ax * by - ay * bx) / 2; rad += Math.hypot(bx, by);
+  }
+  rad /= h.pts.length - 1;
+  if (rad < .12) { h.prog = 0; return 0 } // cerchio troppo piccolo: è solo tremolio
+  const sum = area / (Math.PI * rad * rad) * 2 * Math.PI; // giri × 2π
+  // y verso il basso: sum > 0 = orario sullo schermo. Con la fotocamera posteriore l'immagine non è specchiata: si inverte, così conta il verso di chi si muove.
+  const dir = Math.sign(sum) * (facing === 'user' ? 1 : -1);
+  h.prog = Math.min(1, Math.abs(sum) / FULL); h.dir = dir; h.cx = cxm * torso; h.cy = cym * torso; h.rad = rad * torso;
+  if (Math.abs(sum) >= FULL) { h.pts.length = 0; h.prog = 0; h.last = now; return dir }
+  return 0;
+}
+function spinGesture(rw, lw, rs, ls, hipY, shW, torso) {
+  const now = performance.now();
+  const ld = spinTrack(SPIN.l, lw, torso, now);
+  if (ld) { SPIN.branch = ld > 0 ? 'up' : 'down'; S.flash.branch = now }
+  const rd = spinTrack(SPIN.r, rw, torso, now);
+  if (rd > 0) { SPIN.hist.push(treeChord); if (SPIN.hist.length > 64) SPIN.hist.shift(); treeChord = BRANCH[SPIN.branch](treeChord); S.flash.chord = now }
+  else if (rd < 0 && SPIN.hist.length) { treeChord = SPIN.hist.pop(); S.flash.chord = now }
+  // mani giunte davanti al petto, tenute: si torna a casa
+  const shY = (rs.y + ls.y) / 2;
+  const home = rw.v > .4 && lw.v > .4 && Math.hypot(rw.x - lw.x, rw.y - lw.y) < shW * .45 && rw.y > shY && rw.y < hipY && lw.y > shY && lw.y < hipY;
+  const g = home ? 'H' : null;
+  if (g !== TG.cand) { TG.cand = g; TG.since = now }
+  if (!g) { TG.armed = true; TG.prog = 0; return }
+  if (!treeChord.pc && !treeChord.minor) { TG.prog = 0; return }
+  TG.prog = TG.armed ? Math.min(1, (now - TG.since) / HOLD) : 0;
+  if (TG.armed && TG.prog >= 1) { treeChord = HOME; SPIN.hist.length = 0; TG.armed = false; TG.prog = 0; S.flash.chord = now }
+}
+function drawSpinTree(now, X, Y) {
+  const c = treeChord, mx = W / 2, cy = 170, dx = Math.min(130, W * .3), side = facing === 'user' ? 1 : -1;
+  const up = BRANCH.up(c), dn = BRANCH.down(c), next = SPIN.branch === 'up' ? up : dn;
+  const fb = Math.max(0, 1 - (now - (S.flash.branch || 0)) / 500);
+  cx.textAlign = 'center'; cx.textBaseline = 'middle';
+  const node = (x, y, r, txt, col, on, lab, sub) => {
+    cx.fillStyle = on ? col + '44' : 'rgba(20,16,31,.75)'; cx.strokeStyle = col; cx.lineWidth = on ? 3.5 : 1.5; cx.globalAlpha = on ? 1 : .6;
+    cx.beginPath(); cx.arc(x, y, r, 0, 7); cx.fill(); cx.stroke();
+    cx.fillStyle = '#f4eee6'; cx.font = `700 ${r > 24 ? 15 : 13}px Syne, system-ui`; cx.fillText(txt, x, y + 1);
+    cx.fillStyle = col; cx.font = '600 12px Figtree, system-ui'; if (lab) cx.fillText(lab, x, y + r + 14); if (sub) cx.fillText(sub, x, y + r + 29);
+    cx.globalAlpha = 1;
+  };
+  // rami: sinistra sceglie (salita sopra, discesa sotto), destra mostra il prossimo passo
+  const lx = mx - dx * side, rx = mx + dx * side;
+  cx.strokeStyle = 'rgba(244,238,230,.35)'; cx.lineWidth = 2;
+  [[lx, cy - 46], [lx, cy + 46], [rx, cy]].forEach(([x, y]) => { cx.beginPath(); cx.moveTo(mx, cy); cx.lineTo(x, y); cx.stroke() });
+  node(lx, cy - 46, 22 + (SPIN.branch === 'up' ? fb * 6 : 0), chordName(up), '#35d0c0', SPIN.branch === 'up', '', '');
+  node(lx, cy + 46, 22 + (SPIN.branch === 'down' ? fb * 6 : 0), chordName(dn), '#35d0c0', SPIN.branch === 'down', '', '');
+  cx.fillStyle = '#35d0c0'; cx.font = '600 12px Figtree, system-ui';
+  cx.fillText('↻ salita', lx, cy - 82); cx.fillText('↺ discesa', lx, cy + 82); cx.fillText('mano sinistra', lx, cy + 100);
+  node(rx, cy, 26, chordName(next), '#ff6b4a', true, 'mano destra ↻', SPIN.hist.length ? '↺ torna a ' + chordName(SPIN.hist[SPIN.hist.length - 1]) : '');
+  const f = Math.max(0, 1 - (now - (S.flash.chord || 0)) / 500);
+  cx.fillStyle = '#ffc94a'; cx.shadowColor = '#ffc94a'; cx.shadowBlur = 12 + f * 30;
+  cx.beginPath(); cx.arc(mx, cy, 34 + f * 10, 0, 7); cx.fill(); cx.shadowBlur = 0;
+  if (TG.cand === 'H' && TG.prog > 0) { cx.strokeStyle = '#f4eee6'; cx.lineWidth = 5; cx.beginPath(); cx.arc(mx, cy, 41, -Math.PI / 2, -Math.PI / 2 + TG.prog * 2 * Math.PI); cx.stroke() }
+  cx.fillStyle = '#14101f'; cx.font = '800 19px Syne, system-ui'; cx.fillText(chordName(c), mx, cy + 1);
+  const d = DIST[ckey(c)];
+  cx.fillStyle = 'rgba(244,238,230,.75)'; cx.font = '600 12px Figtree, system-ui';
+  cx.fillText(d ? `a ${d} ${d === 1 ? 'passo' : 'passi'} da Do · mani giunte per tornare` : 'sei a casa', mx, cy + 140);
+  cx.textBaseline = 'alphabetic';
+  // anelli di avanzamento del giro attorno a ciascun polso
+  [['r', '#ff6b4a'], ['l', '#35d0c0']].forEach(([k, col]) => {
+    const h = SPIN[k]; if (!h.prog || h.prog < .15 || !pts) return;
+    const cxp = X({ x: h.cx, y: 0 }), cyp = Y({ x: 0, y: h.cy }), rr = Math.max(24, h.rad * (Y({ x: 0, y: 1 }) - Y({ x: 0, y: 0 })));
+    cx.strokeStyle = col; cx.lineWidth = 5; cx.globalAlpha = .4 + h.prog * .6;
+    cx.beginPath(); cx.arc(cxp, cyp, rr, -Math.PI / 2, -Math.PI / 2 + h.dir * side * h.prog * 2 * Math.PI, h.dir * side < 0); cx.stroke(); cx.globalAlpha = 1;
+  });
+}
 const currentChord = () => isTree() ? treeChord : CLASSIC[chordIdx];
 const triadPcs = c => [c.pc, (c.pc + (c.minor ? 3 : 4)) % 12, (c.pc + 7) % 12];
 
@@ -684,7 +771,8 @@ function analyse(lm, dt) {
   S.cx = lerp(S.cx, nose.v > .5 ? nose.x : (rh.x + lh.x) / 2, k); // la TESTA sceglie l'accordo (se non si vede, i fianchi)
   S.spread = lerp(S.spread, Math.max(0, Math.min(1, (Math.abs(rw.x - lw.x) / shW - 1) / 3)), k);
   S.armsUp = lerp(S.armsUp, rw.y < rs.y - torso * .3 && lw.y < ls.y - torso * .3 ? 1 : 0, .05);
-  if (isTree()) treeGesture(rw, lw, rs, ls, hipY, nose, shW, torso);
+  if ($('mode').value === 'rotazione') spinGesture(rw, lw, rs, ls, hipY, shW, torso);
+  else if (isTree()) treeGesture(rw, lw, rs, ls, hipY, nose, shW, torso);
   // accordo (modalità passo): 4 zone orizzontali, con isteresi
   else {
   const zone = Math.max(0, Math.min(3, Math.floor(S.cx * 4)));
@@ -758,7 +846,9 @@ function draw(now, dt = 1 / 60) {
     if (m) { cx.translate(W, 0); cx.scale(-1, 1) }
     cx.drawImage(video, g.ox, g.oy, g.vw * g.s, g.vh * g.s); cx.restore();
   }
-  if (isTree()) drawTree(now);
+  const X = p => g.ox + p.x * g.vw * g.s, Y = p => g.oy + p.y * g.vh * g.s;
+  if ($('mode').value === 'rotazione') drawSpinTree(now, X, Y);
+  else if (isTree()) drawTree(now);
   // zone degli accordi
   else for (let z = 0; z < 4; z++) {
     cx.fillStyle = z === chordIdx && S.present ? 'rgba(255,201,74,.10)' : 'rgba(255,255,255,.02)';
@@ -767,7 +857,6 @@ function draw(now, dt = 1 / 60) {
     cx.font = '700 16px Syne, system-ui'; cx.textAlign = 'center';
     cx.fillText(CHORDS[z][1], z * W / 4 + W / 8, 96);
   }
-  const X = p => g.ox + p.x * g.vw * g.s, Y = p => g.oy + p.y * g.vh * g.s;
   if (pts) {
     const glow = 6 + S.energy * 18;
     cx.lineCap = 'round'; cx.lineWidth = 5; cx.strokeStyle = '#f4eee6'; cx.shadowColor = '#ff6b4a'; cx.shadowBlur = glow;
@@ -844,7 +933,7 @@ $('start').onclick = async () => {
     if (!landmarker) { $('loadtxt').textContent = 'Carico il riconoscimento del corpo e i suoni… (la prima volta ~12 MB) ' + sTxt; landmarker = await loadModel() }
     if (sp) { $('loadtxt').textContent = 'Carico i suoni… ' + sTxt; await sp }
     $('load').style.display = 'none'; $('intro').style.display = 'none'; $('hud').style.display = 'flex'; $('dock').style.display = 'flex';
-    treeChord = HOME; Object.assign(TG, { cand: null, armed: true, prog: 0 });
+    treeChord = HOME; Object.assign(TG, { cand: null, armed: true, prog: 0 }); SPIN.branch = 'up'; SPIN.hist.length = 0;
     running = true; lastFrame = performance.now(); nextT = ac.currentTime + .1; step = 0;
     clearInterval(timer); timer = setInterval(schedule, 25);
     keepAwake(); requestAnimationFrame(frame);
