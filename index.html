@@ -73,8 +73,7 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--gold);outline-
     <div><label for="scale">Scala</label><select id="scale"></select></div>
     <div><label for="sound">Suono</label><select id="sound"></select></div>
   </div>
-  <div style="margin-bottom:14px"><label for="mode">Accordi</label><select id="mode"><option value="albero">Albero degli accordi (con le mani)</option><option value="passo">Quattro accordi fissi (con la testa)</option></select></div>
-  <div style="margin-bottom:14px"><label for="pad">Accordi di sottofondo</label><select id="pad"><option value="pulse">A impulsi: battono col movimento</option><option value="hold">Tappeto continuo</option></select></div>
+  <div style="margin-bottom:14px"><label for="mode">Accordi</label><select id="mode"><option value="albero">Albero degli accordi (con le mani)</option><option value="passo">Quattro accordi fissi (con il passo)</option></select></div>
   <label>Fotocamera</label>
   <div class="seg" id="facing"><button type="button" data-f="user" aria-pressed="true">Frontale</button><button type="button" data-f="environment" aria-pressed="false">Posteriore</button></div>
   <button class="go" id="start" type="button">Inizia a suonare</button>
@@ -140,7 +139,7 @@ let facing = prefs.facing === 'environment' ? 'environment' : 'user';
 const setFacingUI = () => document.querySelectorAll('#facing button').forEach(b => b.setAttribute('aria-pressed', b.dataset.f === facing));
 setFacingUI();
 document.querySelectorAll('#facing button').forEach(b => b.onclick = () => { facing = b.dataset.f; setFacingUI(); save() });
-const save = () => { try { localStorage.setItem('hm', JSON.stringify({ scale: $('scale').value, sound: $('sound').value, mode: $('mode').value, pad: $('pad').value, facing, tempo: +$('tempo').value, follow })) } catch { } };
+const save = () => { try { localStorage.setItem('hm', JSON.stringify({ scale: $('scale').value, sound: $('sound').value, mode: $('mode').value, facing, tempo: +$('tempo').value, follow })) } catch { } };
 // TEMPO: cursore = tempo base; se "segue il corpo", la quantità di movimento lo spinge da circa 0,65× (lento) a 1,5× (saltelli veloci)
 let follow = prefs.follow !== false;
 if (prefs.tempo >= 50 && prefs.tempo <= 160) $('tempo').value = prefs.tempo;
@@ -148,8 +147,7 @@ const showTempo = () => { $('tempoV').textContent = $('tempo').value; $('follow'
 showTempo();
 $('tempo').oninput = () => { showTempo(); save() };
 $('follow').onclick = () => { follow = !follow; showTempo(); save() };
-$('scale').onchange = $('sound').onchange = $('pad').onchange = save;
-if (prefs.pad === 'hold') $('pad').value = 'hold';
+$('scale').onchange = $('sound').onchange = save;
 $('mode').onchange = () => { save(); renderMap() };
 
 /* ---------- campioni veri (CC0: VSCO-2 CE, Sonic Pi, sfzinstruments, Kajahdus) ---------- */
@@ -209,14 +207,6 @@ function loopVoice(g, m, t, dest, fadeIn = .08, startM = m) { // archi sostenuti
   env.gain.setValueAtTime(0, t); env.gain.setTargetAtTime(1, t, fadeIn / 3);
   src.connect(env); env.connect(dest); src.start(t, LOOP[0] + Math.random() * 1.4);
   return { src, env, base: n.base, m };
-}
-function chordStab(midis, t, gain, len) { // un impulso d'accordo: archi veri (o sintetico) con attacco netto e coda breve
-  midis.forEach((m, i) => {
-    const v = samplesReady ? loopVoice(m < 58 ? 'cello' : 'violins', m, t, padStrBus, .012) : null;
-    if (v) { v.env.gain.cancelScheduledValues(t); v.env.gain.setValueAtTime(0, t); v.env.gain.linearRampToValueAtTime(gain * 1.6, t + .012); v.env.gain.setTargetAtTime(0, t + .03, len / 3); v.src.stop(t + len * 2 + .1); return }
-    const g = ac.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain * .09, t + .01); g.gain.setTargetAtTime(0, t + .03, len / 3); g.connect(padFilter);
-    [-9, 9].forEach(d => { const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = midiHz(m); o.detune.value = d; o.connect(g); o.start(t); o.stop(t + len * 2 + .1) });
-  });
 }
 function stopVoice(v, t, fade = .12) { if (!v) return; v.env.gain.cancelScheduledValues(t); v.env.gain.setTargetAtTime(0, t, fade / 3); v.src.stop(t + fade * 2 + .05) }
 
@@ -418,8 +408,8 @@ const triadPcs = c => [c.pc, (c.pc + (c.minor ? 3 : 4)) % 12, (c.pc + 7) % 12];
 // condotta delle voci: ogni voce del pad va alla nota più vicina, così le note comuni restano ferme
 let padMidi = [48, 52, 55], padVoices = [null, null, null];
 function padStrings(midis, t) { // accordi con archi veri: ogni voce che cambia nota entra in dissolvenza incrociata
-  if (!samplesReady) { padOscs.forEach(o => o._g && o._g.gain.setTargetAtTime(.05, t, .1)); return false }
-  padOscs.forEach(o => o._g && o._g.gain.setTargetAtTime(0, t, .05));
+  if (!samplesReady) return false;
+  padOscs.forEach(o => o._g && (o._g.gain.value = 0));
   midis.forEach((m, i) => {
     const v = padVoices[i]; if (v && v.m === m) return;
     const nv = loopVoice(m < 58 ? 'cello' : 'violins', m, t, padStrBus, .25); if (!nv) return;
@@ -544,18 +534,7 @@ function playStep(s, t) {
   melFilter.frequency.setTargetAtTime(2600 * 2 ** (S.tilt * 2.2), t, .08);
   if (!active || S.still > .6) { lead.g.gain.setTargetAtTime(0, t, S.still > .6 ? .8 : .3); lead.on = false }
   if (!active) return;
-  const pulse = $('pad').value === 'pulse';
-  if (pulse) {
-    // ACCORDI A IMPULSI: più ti muovi, più fitti e forti. Fermo = nessun impulso.
-    padVoices.forEach((v, i) => { if (v) { stopVoice(v, t, .2); padVoices[i] = null } });
-    padOscs.forEach(o => o._g && o._g.gain.setTargetAtTime(0, t, .05));
-    const e = S.energy, pr = S.still > .5 || e < .06 ? 0 : e < .2 ? 8 : e < .4 ? 4 : e < .65 ? 2 : 1;
-    if (pr && s % pr === 0) {
-      const vm = voiceLead(triadPcs(currentChord())), sd = 60 / bpm / 4;
-      const len = Math.min(1.2, sd * pr * (pr >= 4 ? .7 : .5)), acc = s % 4 === 0 ? 1.15 : .85; // accento sul battito
-      chordStab(vm, t, (.45 + e * .7) * acc, len); ripples.push({ who: 'c', t: now });
-    }
-  } else if (s % 2 === 0) { const vm = voiceLead(triadPcs(currentChord())); if (!padStrings(vm, t)) vm.forEach((m, i) => { // il cambio d'accordo cade sull'ottavo, con passaggio rapido
+  if (s % 2 === 0) { const vm = voiceLead(triadPcs(currentChord())); if (!padStrings(vm, t)) vm.forEach((m, i) => { // il cambio d'accordo cade sull'ottavo, con passaggio rapido
     padOscs[i * 2].frequency.setTargetAtTime(midiHz(m), t, .05);
     padOscs[i * 2 + 1].frequency.setTargetAtTime(midiHz(m), t, .05);
   }) }
@@ -816,10 +795,6 @@ function draw(now, dt = 1 / 60) {
   // cerchi che si allargano a ogni nota
   for (let i = ripples.length - 1; i >= 0; i--) {
     const r = ripples[i], a = (now - r.t) / 900; if (a > 1 || !pts) { ripples.splice(i, 1); continue }
-    if (r.who === 'c') { // impulso d'accordo: anello dorato attorno al busto
-      const c0 = { x: (X(pts[11]) + X(pts[12]) + X(pts[23]) + X(pts[24])) / 4, y: (Y(pts[11]) + Y(pts[12]) + Y(pts[23]) + Y(pts[24])) / 4 };
-      cx.strokeStyle = `rgba(255,201,74,${(1 - a) * .8})`; cx.lineWidth = 4; cx.beginPath(); cx.arc(c0.x, c0.y, 40 + a * 120, 0, 7); cx.stroke(); continue;
-    }
     const p = pts[r.who === 'r' ? 16 : 15];
     cx.strokeStyle = r.who === 'r' ? `rgba(255,107,74,${1 - a})` : `rgba(53,208,192,${1 - a})`; cx.lineWidth = 3;
     cx.beginPath(); cx.arc(X(p), Y(p), 14 + a * 70, 0, 7); cx.stroke();
