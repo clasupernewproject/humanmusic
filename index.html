@@ -105,7 +105,7 @@ const $ = id => document.getElementById(id);
 
 /* ---------- testi della schermata iniziale ---------- */
 const MAPPING = [
-  ['#ff6b4a', 'Mano destra', 'Un colpo secco verso il basso suona il rullante. Più in alto la alzi, più acuta è la melodia, che scivola da una nota all\'altra. Più la muovi veloce, più note aggiunge.'],
+  ['#ff6b4a', 'Mano destra', 'La melodia suona solo dalla vita in su: con la mano giù tace. Un colpo secco verso il basso suona il rullante. Più in alto la alzi, più acuta è la melodia, che scivola da una nota all\'altra. Più la muovi veloce, più note aggiunge.'],
   ['#35d0c0', 'Mano sinistra', 'È la grancassa: un colpo deciso verso il basso, come se battessi su un tamburo. Più il colpo è forte, più suona forte.'],
   ['#ffc94a', 'Testa a destra o a sinistra', 'Lo schermo è diviso in quattro fasce: la fascia dove si trova la tua testa sceglie l\'accordo di sottofondo.', 'passo'],
   ['#ffc94a', 'Una mano tenuta sopra la testa', 'Sposta l\'accordo di sottofondo su un ramo vicino dell\'albero: la destra verso la relativa (Do → Lam), la sinistra verso Mim. Abbassa la mano prima del passo successivo.', 'albero'],
@@ -662,6 +662,8 @@ function playStep(s, t) {
   lead.vibG.gain.setTargetAtTime(rr >= 4 ? 12 : 4, t, .3); // un po' di vibrato sulle note lunghe
   if (!rr && now - S.lastRMove > 900) { lead.g.gain.setTargetAtTime(0, t, .5); lead.on = false } // mano ferma a lungo: la voce sfuma
   if (rr) S.lastRMove = now;
+  if (!S.rUp) { if (lead.on) { lead.g.gain.setTargetAtTime(0, t, .12); lead.on = false } } // mano destra sotto la vita: melodia ferma
+  else
   if (breath) { if (s === 13) { lead.g.gain.setTargetAtTime(0, t, .08); lead.on = false } } // respiro a fine frase
   else if (rr && s % rr === 0) {
     const i0 = scaleIdx(1 - S.rY, 2);
@@ -757,6 +759,9 @@ function analyse(lm, dt) {
   const hipY = (rh.y + lh.y) / 2, topY = (rs.y + ls.y) / 2 - torso * 1.1;
   const rel = y => Math.max(0, Math.min(1, (y - topY) / (hipY - topY)));
   S.rY = lerp(S.rY, rel(rw.y), k); S.lY = lerp(S.lY, rel(lw.y), k);
+  // la melodia suona solo con la mano destra dalla vita in su (con un po' di isteresi per non tremolare sul confine)
+  const gate = hipY - torso * .1; S.gateY = gate;
+  if (rw.v < .4 || rw.y > gate + torso * .06) S.rUp = false; else if (rw.y < gate - torso * .06) S.rUp = true;
   S.rX = lerp(S.rX, rw.x, k); S.lX = lerp(S.lX, lw.x, k);
   if (prev) {
     const sp = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) / torso / dt; // torsi al secondo
@@ -918,6 +923,12 @@ function draw(now, dt = 1 / 60) {
     cx.drawImage(video, g.ox, g.oy, g.vw * g.s, g.vh * g.s); cx.restore();
   }
   const X = p => g.ox + p.x * g.vw * g.s, Y = p => g.oy + p.y * g.vh * g.s;
+  if (pts && S.gateY) { // linea della vita: sopra la mano destra canta, sotto tace
+    const gy = Y({ x: 0, y: S.gateY }); cx.save(); cx.setLineDash([6, 8]); cx.strokeStyle = S.rUp ? 'rgba(255,107,74,.55)' : 'rgba(244,238,230,.25)'; cx.lineWidth = 2;
+    cx.beginPath(); cx.moveTo(0, gy); cx.lineTo(W, gy); cx.stroke(); cx.restore();
+    cx.fillStyle = S.rUp ? 'rgba(255,107,74,.8)' : 'rgba(244,238,230,.45)'; cx.font = '600 12px Figtree, system-ui'; cx.textAlign = 'right';
+    cx.fillText(S.rUp ? 'melodia accesa' : 'alza la destra sopra la linea per la melodia', W - 12, gy - 8); cx.textAlign = 'start';
+  }
   if ($('mode').value === 'rotazione') drawSpinTree(now, X, Y);
   else if (isTree()) drawTree(now);
   // zone degli accordi
