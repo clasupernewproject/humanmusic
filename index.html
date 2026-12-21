@@ -427,7 +427,7 @@ const BRANCH = { up: c => c.minor ? PLR.R(c) : PLR.L(c), down: c => c.minor ? PL
 const SPIN = { branch: 'up', hist: [], r: { pts: [], prog: 0, dir: 0, last: 0 }, l: { pts: [], prog: 0, dir: 0, last: 0 } };
 const FULL = Math.PI * 1.9; // serve quasi un giro intero (95%)
 const SPIN_MIN_R = .35; // raggio minimo del cerchio, in "busti": circa 15-20 cm, così i movimenti piccoli non cambiano accordo
-function spinTrack(h, p, torso, now) { // accumula l'angolo percorso dal polso attorno al centro del suo stesso percorso
+function spinTrack(h, p, torso, now, minR = SPIN_MIN_R, full = FULL, minSect = 8) { // accumula l'angolo percorso dal polso attorno al centro del suo stesso percorso
   if (!p || p.v < .4) { h.pts.length = 0; h.prog = 0; return 0 }
   if (now - h.last < 400) { h.pts.length = 0; h.prog = 0; return 0 } // dopo un giro riconosciuto si riparte da zero
   h.pts.push({ x: p.x / torso, y: p.y / torso, t: now });
@@ -445,21 +445,22 @@ function spinTrack(h, p, torso, now) { // accumula l'angolo percorso dal polso a
     sect |= 1 << (Math.floor((Math.atan2(by, bx) + Math.PI) / (Math.PI / 4)) & 7); // in quali degli 8 spicchi è passata la mano
   }
   rad = Math.sqrt((x1 - x0) * (y1 - y0)) / 2; // raggio medio dell'ellisse percorsa
-  if (rad < SPIN_MIN_R * .5) { h.prog = 0; return 0 } // movimento piccolo: niente, nemmeno l'anello
-  const big = rad >= SPIN_MIN_R && sect === 255; // cerchio grande e completo: passato per tutti gli 8 spicchi
+  if (rad < minR * .5) { h.prog = 0; return 0 } // movimento piccolo: niente, nemmeno l'anello
+  let ns = 0; for (let b = 0; b < 8; b++) ns += (sect >> b) & 1;
+  const big = rad >= minR && ns >= minSect; // cerchio grande e completo: passato per tutti gli 8 spicchi
   const sum = area / (Math.PI * rad * rad) * 2 * Math.PI; // giri × 2π
   // y verso il basso: sum > 0 = orario sullo schermo. Con la fotocamera posteriore l'immagine non è specchiata: si inverte, così conta il verso di chi si muove.
   const dir = Math.sign(sum) * (facing === 'user' ? 1 : -1);
-  h.prog = Math.min(1, Math.abs(sum) / FULL); h.dir = dir; h.cx = cxm * torso; h.cy = cym * torso; h.rad = rad * torso;
+  h.prog = Math.min(1, Math.abs(sum) / full); h.dir = dir; h.cx = cxm * torso; h.cy = cym * torso; h.rad = rad * torso;
   if (!big) h.prog = Math.min(h.prog, .9); // l'anello si ferma prima della fine finché il cerchio non è abbastanza grande
-  if (big && Math.abs(sum) >= FULL) { h.pts.length = 0; h.prog = 0; h.last = now; return dir }
+  if (big && Math.abs(sum) >= full) { h.pts.length = 0; h.prog = 0; h.last = now; return dir }
   return 0;
 }
 function spinGesture(rw, lw, rs, ls, hipY, shW, torso) {
   const now = performance.now();
   const ld = spinTrack(SPIN.l, lw, torso, now);
   if (ld) { SPIN.branch = ld > 0 ? 'up' : 'down'; S.flash.branch = now }
-  const rd = spinTrack(SPIN.r, rw, torso, now);
+  const rd = spinTrack(SPIN.r, rw, torso, now, .26, Math.PI * 1.7, 7); // la destra è più sensibile: cerchio un po' più piccolo e non per forza perfetto
   if (rd > 0) { SPIN.hist.push(treeChord); if (SPIN.hist.length > 64) SPIN.hist.shift(); treeChord = BRANCH[SPIN.branch](treeChord); S.flash.chord = now }
   else if (rd < 0 && SPIN.hist.length) { treeChord = SPIN.hist.pop(); S.flash.chord = now }
   // mani giunte davanti al petto, tenute: si torna a casa
@@ -651,7 +652,7 @@ function playStep(s, t) {
   melFilter.frequency.setTargetAtTime(2600 * 2 ** (S.tilt * 2.2), t, .08);
   if (!active || S.still > .6) { lead.g.gain.setTargetAtTime(0, t, S.still > .6 ? .8 : .3); lead.on = false }
   if (!active) return;
-  if (s % 8 === 0 && ckey(soundChord) !== ckey(currentChord())) { soundChord = currentChord(); S.flash.chordIn = now } // il cambio entra a tempo
+  if (s === 0 && ckey(soundChord) !== ckey(currentChord())) { soundChord = currentChord(); S.flash.chordIn = now } // il cambio entra sempre sull'uno della battuta
   const phraseEnd = bar === 3 && s >= 8, breath = bar === 3 && s >= 13;
   if (s === 0) S.flash.phrase = now;
   if (s % 2 === 0) { const vm = voiceLead(triadPcs(soundChord)); if (!padStrings(vm, t)) vm.forEach((m, i) => { // il cambio d'accordo cade sull'ottavo, con passaggio rapido
