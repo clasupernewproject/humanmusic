@@ -106,7 +106,7 @@ const $ = id => document.getElementById(id);
 /* ---------- testi della schermata iniziale ---------- */
 const MAPPING = [
   ['#ff6b4a', 'Mano destra', 'Più in alto la alzi, più acuta è la melodia, che scivola da una nota all\'altra. Più la muovi veloce, più note aggiunge.'],
-  ['#35d0c0', 'Mano sinistra', 'Suona una seconda voce, più grave.'],
+  ['#35d0c0', 'Mano sinistra', 'È la grancassa: un colpo deciso verso il basso, come se battessi su un tamburo. Più il colpo è forte, più suona forte.'],
   ['#ffc94a', 'Testa a destra o a sinistra', 'Lo schermo è diviso in quattro fasce: la fascia dove si trova la tua testa sceglie l\'accordo di sottofondo.', 'passo'],
   ['#ffc94a', 'Una mano tenuta sopra la testa', 'Sposta l\'accordo di sottofondo su un ramo vicino dell\'albero: la destra verso la relativa (Do → Lam), la sinistra verso Mim. Abbassa la mano prima del passo successivo.', 'albero'],
   ['#b28cff', 'Entrambe le mani sopra la testa', 'Maggiore e minore si scambiano (Do ↔ Dom), e il suono si apre in un riverbero ampio.', 'albero'],
@@ -661,7 +661,7 @@ function playStep(s, t) {
     }
     lastR = scaleNoteAt(i0, 2, ROOT);
   }
-  const lr = rate(S.lSpd * .8);
+  const lr = 0; // la mano sinistra ora suona la grancassa (vedi analyse), non più la seconda voce
   if (lr && s % Math.max(4, lr) === 0) {
     const n = scaleNote(1 - S.lY, 2, ROOT - 12);
     voice(n, t, .35 + Math.min(.4, S.lSpd * .25), (S.lX - .5) * 1.6, sound); ripples.push({ who: 'l', t: now, n }); lastL = n;
@@ -765,6 +765,13 @@ function analyse(lm, dt) {
     const hs = Math.hypot((nose.x - sx) - (prev.all[0].x - psx), (nose.y - sy) - (prev.all[0].y - psy)) / torso / dt;
     S.hSpd = lerp(S.hSpd, hs, hs > S.hSpd ? .4 : .12);
     const vy = (nose.y - prev.all[0].y) / torso / dt; // positivo = la testa scende
+    // MANO SINISTRA = GRANCASSA: colpo rapido verso il basso (rispetto alle spalle, così saltare non conta), a tempo sul sedicesimo
+    if (lw.v > .5 && prev.all[15].v > .5) {
+      const lvy = ((lw.y - sy) - (prev.all[15].y - psy)) / torso / dt;
+      S.lkHot = lvy > 2.4 ? (S.lkHot || 0) + 1 : 0;
+      if (S.lkArm !== false && S.lkHot >= 2) { const v = Math.min(1, .6 + (lvy - 2.4) * .12); trig('lk', () => kick(onGrid(), v), 150); S.lkArm = false; S.lastLeg = performance.now() }
+      if (lvy < .3) S.lkArm = true;
+    }
     if (S.nodArm && vy > 1.6) { trig('head', () => clap(ac.currentTime + .005)); S.nodArm = false }
     if (vy < .5) S.nodArm = true;
   }
@@ -901,7 +908,7 @@ function draw(now, dt = 1 / 60) {
       cx.globalAlpha = 1; cx.shadowBlur = 0;
     });
     [['r', 16, '#ff6b4a'], ['l', 15, '#35d0c0']].forEach(([k, i, c]) => {
-      const p = pts[i]; trails[k].push({ x: X(p), y: Y(p), t: now }); while (trails[k].length > (k === 'r' ? 14 + Math.min(30, S.rSpd * 9) : 24)) trails[k].shift();
+      const p = pts[i]; if (k === 'l') { const fk = Math.max(0, 1 - (now - (S.flash.lk || 0)) / 300); if (fk) { cx.fillStyle = `rgba(53,208,192,${fk * .5})`; cx.beginPath(); cx.arc(X(p), Y(p), 16 + (1 - fk) * 50, 0, 7); cx.fill() } } trails[k].push({ x: X(p), y: Y(p), t: now }); while (trails[k].length > (k === 'r' ? 14 + Math.min(30, S.rSpd * 9) : 24)) trails[k].shift();
       cx.strokeStyle = c; cx.shadowColor = c; cx.shadowBlur = 14;
       cx.beginPath(); trails[k].forEach((q, j) => { cx.lineWidth = j / 2; j ? cx.lineTo(q.x, q.y) : cx.moveTo(q.x, q.y) }); cx.lineWidth = 6; cx.stroke();
       cx.fillStyle = c; cx.beginPath(); cx.arc(X(p), Y(p), 11, 0, 7); cx.fill(); cx.shadowBlur = 0;
