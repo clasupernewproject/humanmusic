@@ -423,28 +423,34 @@ const isTree = () => $('mode').value !== 'passo';
    Ramo in discesa: maggiore → R, minore → L (Do → Lam → Fa → Rem → Si♭ …) */
 const BRANCH = { up: c => c.minor ? PLR.R(c) : PLR.L(c), down: c => c.minor ? PLR.L(c) : PLR.R(c) };
 const SPIN = { branch: 'up', hist: [], r: { pts: [], prog: 0, dir: 0, last: 0 }, l: { pts: [], prog: 0, dir: 0, last: 0 } };
-const FULL = Math.PI * 1.7; // basta circa l'85% di un giro
+const FULL = Math.PI * 1.9; // serve quasi un giro intero (95%)
+const SPIN_MIN_R = .35; // raggio minimo del cerchio, in "busti": circa 15-20 cm, così i movimenti piccoli non cambiano accordo
 function spinTrack(h, p, torso, now) { // accumula l'angolo percorso dal polso attorno al centro del suo stesso percorso
   if (!p || p.v < .4) { h.pts.length = 0; h.prog = 0; return 0 }
   if (now - h.last < 400) { h.pts.length = 0; h.prog = 0; return 0 } // dopo un giro riconosciuto si riparte da zero
   h.pts.push({ x: p.x / torso, y: p.y / torso, t: now });
-  while (h.pts.length && now - h.pts[0].t > 1400) h.pts.shift();
+  while (h.pts.length && now - h.pts[0].t > 2200) h.pts.shift(); // i cerchi grandi sono più lenti: finestra più lunga
   if (h.pts.length < 8) { h.prog = 0; return 0 }
-  let cxm = 0, cym = 0; h.pts.forEach(q => { cxm += q.x; cym += q.y }); cxm /= h.pts.length; cym /= h.pts.length;
+  // centro e raggio dal riquadro che contiene il percorso: le soste della mano non li falsano
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; h.pts.forEach(q => { x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y) });
+  const cxm = (x0 + x1) / 2, cym = (y0 + y1) / 2;
   // area "spazzata" dal polso: un cerchio vero accumula area sempre nello stesso verso,
   // un movimento avanti e indietro (saluto, tremolio) si annulla
-  let area = 0, rad = 0;
+  let area = 0, rad, sect = 0;
   for (let i = 1; i < h.pts.length; i++) {
     const ax = h.pts[i - 1].x - cxm, ay = h.pts[i - 1].y - cym, bx = h.pts[i].x - cxm, by = h.pts[i].y - cym;
-    area += (ax * by - ay * bx) / 2; rad += Math.hypot(bx, by);
+    area += (ax * by - ay * bx) / 2;
+    sect |= 1 << (Math.floor((Math.atan2(by, bx) + Math.PI) / (Math.PI / 4)) & 7); // in quali degli 8 spicchi è passata la mano
   }
-  rad /= h.pts.length - 1;
-  if (rad < .12) { h.prog = 0; return 0 } // cerchio troppo piccolo: è solo tremolio
+  rad = Math.sqrt((x1 - x0) * (y1 - y0)) / 2; // raggio medio dell'ellisse percorsa
+  if (rad < SPIN_MIN_R * .5) { h.prog = 0; return 0 } // movimento piccolo: niente, nemmeno l'anello
+  const big = rad >= SPIN_MIN_R && sect === 255; // cerchio grande e completo: passato per tutti gli 8 spicchi
   const sum = area / (Math.PI * rad * rad) * 2 * Math.PI; // giri × 2π
   // y verso il basso: sum > 0 = orario sullo schermo. Con la fotocamera posteriore l'immagine non è specchiata: si inverte, così conta il verso di chi si muove.
   const dir = Math.sign(sum) * (facing === 'user' ? 1 : -1);
   h.prog = Math.min(1, Math.abs(sum) / FULL); h.dir = dir; h.cx = cxm * torso; h.cy = cym * torso; h.rad = rad * torso;
-  if (Math.abs(sum) >= FULL) { h.pts.length = 0; h.prog = 0; h.last = now; return dir }
+  if (!big) h.prog = Math.min(h.prog, .9); // l'anello si ferma prima della fine finché il cerchio non è abbastanza grande
+  if (big && Math.abs(sum) >= FULL) { h.pts.length = 0; h.prog = 0; h.last = now; return dir }
   return 0;
 }
 function spinGesture(rw, lw, rs, ls, hipY, shW, torso) {
