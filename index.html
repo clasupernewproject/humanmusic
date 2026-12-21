@@ -129,7 +129,9 @@ const SCALES = {
   'Blues': [0, 3, 5, 6, 7, 10],
   'Dorica': [0, 2, 3, 5, 7, 9, 10],
   'Giapponese (in)': [0, 1, 5, 7, 8],
+  'Note dell\'accordo (arpeggio)': null, // la destra suona solo le note dell'accordo che sta suonando
 };
+const ARP = 'Note dell\'accordo (arpeggio)';
 const SOUNDS = ['Pianoforte', 'Marimba', 'Cristallo', 'Synth caldo'];
 $('scale').innerHTML = Object.keys(SCALES).map(k => `<option>${k}</option>`).join('');
 $('sound').innerHTML = SOUNDS.map(k => `<option>${k}</option>`).join('');
@@ -143,7 +145,7 @@ const setFacingUI = () => document.querySelectorAll('#facing button').forEach(b 
 setFacingUI();
 document.querySelectorAll('#facing button').forEach(b => b.onclick = () => { facing = b.dataset.f; setFacingUI(); save() });
 const save = () => { try { localStorage.setItem('hm', JSON.stringify({ scale: $('scale').value, sound: $('sound').value, mode: $('mode').value, facing, tempo: +$('tempo').value, follow })) } catch { } };
-// TEMPO: cursore = tempo base; se "segue il corpo", la quantità di movimento lo spinge da circa 0,65× (lento) a 1,5× (saltelli veloci)
+// TEMPO: cursore = tempo base; se "segue il corpo", la quantità di movimento lo spinge da circa 0,85× (lento) a 1,2× (saltelli veloci)
 let follow = prefs.follow !== false;
 if (prefs.tempo >= 50 && prefs.tempo <= 160) $('tempo').value = prefs.tempo;
 const showTempo = () => { $('tempoV').textContent = $('tempo').value; $('follow').setAttribute('aria-pressed', follow); $('follow').textContent = follow ? 'Il tempo segue il corpo' : 'Tempo fisso' };
@@ -585,6 +587,9 @@ function voiceLead(pcs) {
 
 // nell'albero la melodia segue l'accordo: stessa fondamentale, scala maggiore o minore secondo l'accordo
 function melodyKey() {
+  if ($('scale').value === ARP) { // scomposizione dell'accordo: fondamentale, terza, quinta
+    const c = soundChord; return { sc: c.minor ? [0, 3, 7] : [0, 4, 7], off: ((c.pc + 6) % 12) - 6, arp: true };
+  }
   const chosen = SCALES[$('scale').value];
   if (!isTree()) return { sc: chosen, off: 0 };
   const c = soundChord;
@@ -592,10 +597,10 @@ function melodyKey() {
   return { sc, off: ((c.pc + 6) % 12) - 6 };
 }
 function scaleNoteAt(i, octaves, base) { // nota numero i della scala (limitata all'estensione)
-  const { sc, off } = melodyKey(); const n = sc.length * octaves; i = Math.max(0, Math.min(n - 1, i));
+  const { sc, off, arp } = melodyKey(); const n = sc.length * octaves + (arp ? 1 : 0); i = Math.max(0, Math.min(n - 1, i)); // arpeggio: in cima anche l'ottava
   return base + off + Math.floor(i / sc.length) * 12 + sc[i % sc.length];
 }
-function scaleIdx(pos01, octaves) { const n = melodyKey().sc.length * octaves; return Math.max(0, Math.min(n - 1, Math.floor(pos01 * n))) }
+function scaleIdx(pos01, octaves) { const k = melodyKey(), n = k.sc.length * octaves + (k.arp ? 1 : 0); return Math.max(0, Math.min(n - 1, Math.floor(pos01 * n))) }
 function scaleNote(pos01, octaves, base) {
   const { sc, off } = melodyKey(); const n = sc.length * octaves;
   const i = Math.max(0, Math.min(n - 1, Math.floor(pos01 * n)));
@@ -987,7 +992,7 @@ function draw(now, dt = 1 / 60) {
   }
   // HUD
   const base = +$('tempo').value, mvAmt = S.present ? S.energy : 0;
-  const target = follow ? Math.max(40, Math.min(230, base * (.65 + mvAmt * .85))) : base;
+  const target = follow ? Math.max(40, Math.min(230, base * (.85 + mvAmt * .35))) : base;
   bpm = lerp(bpm, target, Math.min(1, dt * 1.8)); // segue in meno di un secondo
   $('bpm').textContent = Math.round(bpm) + ' bpm'; $('phr').textContent = [0, 1, 2, 3].map(i => i === bar ? '●' : '○').join(''); $('bpmNow').textContent = 'ora ' + Math.round(bpm) + ' bpm';
   $('mov').style.width = Math.round(mvAmt * 100) + '%'; $('movV').textContent = Math.round(mvAmt * 100) + '%'; $('en').style.width = Math.round(S.energy * 100) + '%'; $('chord').textContent = isTree() ? chordName(treeChord) : CHORDS[chordIdx][1];
