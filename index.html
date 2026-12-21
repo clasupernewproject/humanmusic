@@ -115,7 +115,7 @@ const MAPPING = [
   ['#35d0c0', 'Mano sinistra: un giro orario o antiorario', 'Sceglie il ramo: orario = ramo in salita (Do → Mim → Sol → Sim…), antiorario = ramo in discesa (Do → Lam → Fa → Rem…).', 'rotazione'],
   ['#f4eee6', 'Mani giunte davanti al petto', 'Torni a casa, sull\'accordo di Do.', 'rotazione'],
   ['#b28cff', 'Braccia aperte', 'Il suono si apre e diventa più brillante.'],
-  ['#7fd4ff', 'Testa', 'Inclinala a destra o a sinistra per cambiare il colore della melodia. Un cenno rapido in basso è un battito di mani.'],
+  ['#7fd4ff', 'Testa', 'Muovila per suonare il basso elettrico: più la muovi, più note; la nota segue l\'accordo. Inclinala per cambiare il colore della melodia. Un cenno rapido in basso è un battito di mani.'],
   ['#ff8a3d', 'Gamba sinistra', 'Un calcio o un passo deciso suona la cassa. Alza il ginocchio per un tamburo grave.'],
   ['#e85dff', 'Gamba destra', 'Un calcio o un passo deciso suona il rullante. Alza il ginocchio per un tamburo acuto.'],
   ['#ffe66b', 'Battito di mani', 'Batti le mani davanti a te per un colpo di piatti.'],
@@ -290,6 +290,19 @@ function voice(midi, t, vel, pan, sound, len = 1) { // len < 1 accorcia la coda 
   }
   out(g, pan, .9, melFilter);
 }
+function bass(m, t, vel, len = 1.4) { // basso elettrico morbido (suonato con le dita, tono chiuso)
+  const f = midiHz(m), g = ac.createGain(), lp = ac.createBiquadFilter(), sh = ac.createWaveShaper();
+  const curve = new Float32Array(256); for (let i = 0; i < 256; i++) { const x = i / 127.5 - 1; curve[i] = Math.tanh(x * 1.6) / Math.tanh(1.6) } sh.curve = curve; // calore leggero
+  lp.type = 'lowpass'; lp.Q.value = .7;
+  lp.frequency.setValueAtTime(Math.min(1400, f * 14), t); lp.frequency.exponentialRampToValueAtTime(Math.max(180, f * 4), t + .25);
+  const o1 = ac.createOscillator(), o2 = ac.createOscillator(), a2 = ac.createGain();
+  o1.type = 'triangle'; o1.frequency.value = f; o2.type = 'sine'; o2.frequency.value = f; a2.gain.value = .8;
+  o1.connect(sh); o2.connect(a2); a2.connect(sh); sh.connect(lp); lp.connect(g);
+  const v = Math.min(1, vel) * .55;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .008); g.gain.setTargetAtTime(v * .55, t + .02, .12); g.gain.setTargetAtTime(0, t + len * .7, len * .15);
+  o1.start(t); o2.start(t); o1.stop(t + len + .3); o2.stop(t + len + .3);
+  out(g, 0, .12);
+}
 function noise(t, dur) { const s = ac.createBufferSource(); s.buffer = noiseBuf; s.start(t, Math.random() * .5); s.stop(t + dur); return s }
 function kick(t, v) {
   if (drum('kick', t, v * .95, 0, .1)) return;
@@ -375,7 +388,7 @@ function crash(t) {
 const S = {
   present: false, lastSeen: 0,
   rY: .5, lY: .5, rX: .5, lX: .5, rSpd: 0, lSpd: 0,
-  cx: .5, spread: 0, energy: 0, lastRMove: 0, still: 0, wake: false, clapArm: true, handD: null, armsUp: 0, jump: false,
+  cx: .5, spread: 0, energy: 0, hSpd: 0, bassN: 0, lastRMove: 0, still: 0, wake: false, clapArm: true, handD: null, armsUp: 0, jump: false,
   tilt: 0, lastLeg: -1e9, legArm: { l: true, r: true }, legHot: { l: 0, r: 0 }, legV: { l: { x: 0, y: 0 }, r: { x: 0, y: 0 } }, kneeUp: { l: false, r: false }, nodArm: true, flash: {},
 };
 const CHORDS = [[0, 'I', [0, 4, 7]], [9, 'vi', [0, 3, 7]], [5, 'IV', [0, 4, 7]], [7, 'V', [0, 4, 7]]];
@@ -653,6 +666,15 @@ function playStep(s, t) {
     const n = scaleNote(1 - S.lY, 2, ROOT - 12);
     voice(n, t, .35 + Math.min(.4, S.lSpd * .25), (S.lX - .5) * 1.6, sound); ripples.push({ who: 'l', t: now, n }); lastL = n;
   }
+  // BASSO ELETTRICO guidato dal movimento della testa: più la muovi, più note. La nota segue l'accordo.
+  const hb = S.hSpd > 1.2 ? 2 : S.hSpd > .55 ? 4 : S.hSpd > .22 ? 8 : 0;
+  if (hb && s % hb === 0 && S.still < .5) {
+    const root = 28 + ((currentChord().pc - 4 + 12) % 12); // fondamentale tra Mi1 e Re#2
+    const pat = s % 8 === 0 ? 0 : [7, 12, 7, 0][S.bassN % 4]; // sul battere la fondamentale, poi quinta e ottava
+    S.bassN++;
+    const sd = 60 / bpm / 4;
+    bass(root + pat, t, .6 + Math.min(.4, S.hSpd * .25), Math.min(1.6, sd * hb * 1.1)); S.flash.bass = now;
+  }
   // batteria a strati secondo l'energia
   const e = S.energy;
   if (S.wake) { cymbal(t, .7); kick(t, 1); S.wake = false }
@@ -738,6 +760,10 @@ function analyse(lm, dt) {
     S.tilt = lerp(S.tilt, Math.max(-1, Math.min(1, roll / .45)), k);
   }
   if (prev && nose.v > .5) {
+    // velocità della testa rispetto alle spalle: conta il movimento della testa, non lo spostamento di tutto il corpo
+    const sx = (rs.x + ls.x) / 2, sy = (rs.y + ls.y) / 2, psx = (prev.all[11].x + prev.all[12].x) / 2, psy = (prev.all[11].y + prev.all[12].y) / 2;
+    const hs = Math.hypot((nose.x - sx) - (prev.all[0].x - psx), (nose.y - sy) - (prev.all[0].y - psy)) / torso / dt;
+    S.hSpd = lerp(S.hSpd, hs, hs > S.hSpd ? .4 : .12);
     const vy = (nose.y - prev.all[0].y) / torso / dt; // positivo = la testa scende
     if (S.nodArm && vy > 1.6) { trig('head', () => clap(ac.currentTime + .005)); S.nodArm = false }
     if (vy < .5) S.nodArm = true;
@@ -864,7 +890,7 @@ function draw(now, dt = 1 / 60) {
     cx.shadowBlur = 0;
     const fl = w => Math.max(0, 1 - (now - (S.flash[w] || 0)) / 250);
     const head = pts[0]; if (head.v > .3) {
-      const hue = 200 - S.tilt * 80, f = fl('head');
+      const hue = 200 - S.tilt * 80, f = Math.max(fl('head'), fl('bass') * .7);
       cx.strokeStyle = `hsl(${hue} 90% 65%)`; cx.shadowColor = cx.strokeStyle; cx.shadowBlur = 14 + f * 30; cx.lineWidth = 5 + f * 6;
       cx.beginPath(); cx.arc(X(head), Y(head), 20 + S.energy * 10 + f * 12, 0, 7); cx.stroke(); cx.shadowBlur = 0;
     }
