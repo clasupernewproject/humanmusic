@@ -516,7 +516,7 @@ const currentChord = () => isTree() ? treeChord : CLASSIC[chordIdx];
    la frase si apre con un accento e l'ultima battuta chiude: la melodia va sulle note dell'accordo,
    la batteria fa un piccolo stacco e la voce della destra prende fiato prima della frase nuova. */
 let soundChord = HOME, bar = 0, onDom = false;
-// sul quarto tempo di ogni battuta l'accordo lascia il posto al suo quinto grado (dominante, sempre maggiore), poi sull'uno torna
+// ogni otto tempi (quarto tempo della 2ª e 4ª battuta) l'accordo lascia il posto al suo quinto grado (dominante, sempre maggiore), poi sull'uno torna
 const domOf = c => ({ pc: (c.pc + 7) % 12, minor: false });
 const heardChord = () => onDom ? domOf(soundChord) : soundChord;
 const triadPcs = c => [c.pc, (c.pc + (c.minor ? 3 : 4)) % 12, (c.pc + 7) % 12];
@@ -656,7 +656,7 @@ function playStep(s, t) {
   if (!active || S.still > .6) { lead.g.gain.setTargetAtTime(0, t, S.still > .6 ? .8 : .3); lead.on = false }
   if (!active) return;
   if (s === 0 && ckey(soundChord) !== ckey(currentChord())) { soundChord = currentChord(); S.flash.chordIn = now } // il cambio entra sempre sull'uno della battuta
-  onDom = s >= 12; // quarto tempo: quinto grado
+  onDom = s >= 12 && bar % 2 === 1; // ogni otto tempi: quinto grado sul quarto tempo della 2ª e 4ª battuta
   const phraseEnd = bar === 3 && s >= 8, breath = bar === 3 && s >= 13;
   if (s === 0) S.flash.phrase = now;
   if (s % 2 === 0) { const vm = voiceLead(triadPcs(heardChord())); if (!padStrings(vm, t)) vm.forEach((m, i) => { // il cambio d'accordo cade sull'ottavo, con passaggio rapido
@@ -1043,7 +1043,7 @@ $('flip').onclick = async () => { facing = facing === 'user' ? 'environment' : '
 $('mute').onclick = () => { muted = !muted; master.gain.setTargetAtTime(muted ? 0 : .9, ac.currentTime, .05); $('wave').style.display = muted ? 'none' : ''; $('mute').setAttribute('aria-label', muted ? 'Riattiva audio' : 'Silenzia') };
 
 // hook per i test automatici
-window.__hm = { S, playStep: (s) => playStep(s, ac.currentTime + .01), analyse, ripples, draw, PLR, chordName, voiceLead, DIST, TG, get heard() { return chordName(heardChord()) }, get chord() { return treeChord } };
+window.__hm = { S, playStep: (s) => playStep(s, ac.currentTime + .01), analyse, ripples, draw, PLR, chordName, voiceLead, DIST, TG, set bar(v) { bar = v }, get heard() { return chordName(heardChord()) }, get chord() { return treeChord } };
 }
 </script>
 </body>
