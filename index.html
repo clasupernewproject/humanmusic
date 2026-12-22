@@ -729,9 +729,10 @@ function playStep(s, t) {
   if (S.still > .5) return // fermo: niente batteria
   const legsOff = performance.now() - S.lastLeg > 4000; // se non usi le gambe, una base leggera tiene il tempo
   if (legsOff && e > .25 && s % 8 === 0) kick(t, .6);
-  if (e > .2 && s % 2 === 0) hat(t, s % 4 === 2 ? .9 : .5, false);
-  if (e > .5 && s % 2 === 1) hat(t, .35, false);
-  if (e > .75 && s === 14) hat(t, .6, true);
+  // piatti diradati (Claudio: troppo insistenti): semiminime, ottavi solo con tanta energia, niente sedicesimi
+  if (e > .3 && s % 4 === 0) hat(t, .45, false);
+  if (e > .6 && s % 4 === 2) hat(t, .55, false);
+  if (e > .8 && s === 14 && bar % 2 === 1) hat(t, .5, true);
 }
 
 /* ---------- visione ---------- */
