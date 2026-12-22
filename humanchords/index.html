@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Humanchords">
+<meta name="theme-color" content="#1b1a22">
+<title>Humanchords</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#1b1a22;--ink:#f6f1ea;--dim:#b5afbd;--maj:#ff7fb6;--min:#74c7f7;--gold:#ffd25e;--panel:rgba(27,26,34,.86)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none}
+[hidden]{display:none!important}
+video{position:fixed;width:1px;height:1px;opacity:0;pointer-events:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+h1{font:800 clamp(38px,11.5vw,64px)/1 Syne,system-ui,sans-serif;letter-spacing:-.03em;margin:0 0 12px}
+h2{font:700 24px/1.1 Syne,system-ui,sans-serif;margin:0}
+button,select{font:inherit;color:inherit}
+button:focus-visible,select:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+#intro{position:fixed;inset:0;overflow-y:auto;z-index:5;background:linear-gradient(180deg,rgba(27,26,34,.1) 0%,rgba(27,26,34,.82) 40%,var(--bg) 62%);display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 24px) 22px calc(env(safe-area-inset-bottom) + 24px)}
+#intro>div{max-width:480px;width:100%;margin:auto auto 0}
+#intro p{font-size:17px;margin:0 0 14px}
+#intro ul{margin:0 0 20px;padding-left:20px;color:var(--dim)}
+#intro li{margin-bottom:6px}
+.go{width:100%;border:0;border-radius:16px;min-height:58px;background:var(--maj);color:#2b0a1a;font-weight:700;font-size:18px}
+.go:disabled{opacity:.6}
+.alt{width:100%;border:0;background:none;min-height:48px;margin-top:6px;color:var(--ink);text-decoration:underline;text-underline-offset:4px}
+#err{color:var(--gold);font-weight:600;margin:12px 0 0;white-space:pre-line}
+#top{position:fixed;z-index:3;left:0;right:0;top:0;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:calc(env(safe-area-inset-top) + 10px) calc(env(safe-area-inset-right) + 14px) 0 calc(env(safe-area-inset-left) + 16px);pointer-events:none}
+#now{font:800 38px/1 Syne,system-ui,sans-serif;text-shadow:0 1px 8px #000a}
+#notes{font-size:17px;font-weight:600;margin-top:4px;min-height:26px;text-shadow:0 1px 6px #000}
+#notes b{color:var(--gold)}
+#top nav{display:flex;gap:8px;pointer-events:auto}
+.ib{width:48px;height:48px;border-radius:50%;border:0;background:var(--panel);display:grid;place-items:center}
+.ib svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#bot{position:fixed;z-index:3;left:0;right:0;bottom:0;display:flex;align-items:center;gap:12px;justify-content:space-between;padding:0 16px calc(env(safe-area-inset-bottom) + 14px);pointer-events:none}
+#msg{font-size:15px;line-height:1.3;font-weight:600;text-shadow:0 1px 6px #000,0 0 2px #000}
+#path{pointer-events:auto;flex:none;border:0;border-radius:999px;min-height:48px;padding:0 20px;background:var(--panel);font-weight:700}
+#path[aria-pressed=true]{background:var(--gold);color:#2a2005}
+#set{position:fixed;z-index:6;left:0;right:0;bottom:0;max-width:560px;margin:0 auto;max-height:88%;overflow-y:auto;background:#262530;border-radius:22px 22px 0 0;padding:18px 18px calc(env(safe-area-inset-bottom) + 18px)}
+#set header{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.r{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:12px;align-items:center;padding:7px 0}
+.r label{font-weight:600}
+.r small{display:block;color:var(--dim);font-weight:400;font-size:13px;line-height:1.3}
+select{width:100%;font-size:16px;background:#35333f;border:1px solid #55525f;border-radius:12px;min-height:46px;padding:0 12px;appearance:none;-webkit-appearance:none}
+#load{position:fixed;inset:0;z-index:7;display:grid;place-items:center;background:rgba(27,26,34,.9);text-align:center;padding:24px;font-weight:600}
+</style>
+</head>
+<body>
+<video id="v" playsinline muted autoplay></video>
+<canvas id="c" aria-label="Stella degli accordi"></canvas>
+
+<div id="top" hidden>
+  <div aria-live="polite"><div id="now"></div><div id="notes"></div></div>
+  <nav>
+    <button class="ib" id="gear" aria-label="Impostazioni"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
+    <button class="ib" id="quit" aria-label="Chiudi"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </nav>
+</div>
+<div id="bot" hidden><div id="msg" aria-live="polite"></div><button id="path" aria-pressed="false">Percorso</button></div>
+
+<div id="intro"><div>
+  <h1>Humanchords</h1>
+  <p>Tocca gli accordi a mezz’aria: la stella appare sopra la tua immagine e il dito indice la suona.</p>
+  <ul>
+    <li>Appoggia l’iPhone in verticale, a circa un metro da te.</li>
+    <li>Porta il dito su un accordo e fermati: suona finché resti lì.</li>
+    <li>Se passi sopra un accordo senza fermarti, non suona.</li>
+  </ul>
+  <button class="go" id="start">Accendi la fotocamera</button>
+  <button class="alt" id="nocam">Prova toccando lo schermo</button>
+  <p id="err" role="alert"></p>
+</div></div>
+
+<section id="set" hidden aria-label="Impostazioni">
+  <header><h2>Impostazioni</h2><button class="ib" id="shut" aria-label="Chiudi impostazioni"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+  <div class="r"><label for="root">Accordo al centro</label><select id="root"></select></div>
+  <div class="r"><label for="rings">Grandezza della stella</label><select id="rings"><option value="2">Piccola, 10 accordi</option><option value="3">Media, 22 accordi</option><option value="4">Grande, 46 accordi</option></select></div>
+  <div class="r"><label for="dwell">Sosta <small>quanto fermarsi prima che suoni</small></label><select id="dwell"><option value="130">Breve</option><option value="230">Normale</option><option value="420">Lunga</option></select></div>
+  <div class="r"><label for="sound">Suono</label><select id="sound"><option value="both">Pianoforte e archi</option><option value="piano">Pianoforte</option><option value="strings">Archi</option></select></div>
+  <div class="r"><label for="names">Nomi</label><select id="names"><option value="it">Do, Re, Mi</option><option value="en">C, D, E</option></select></div>
+</section>
+<div id="load" hidden><span id="loadtxt"></span></div>
+
+<script type="module">
+const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0';
+const MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+const $ = i => document.getElementById(i), cv = $('c'), cx = cv.getContext('2d'), video = $('v');
+
+/* ---------- accordi: { l: lettera 0-6, pc: 0-11, minor } ---------- */
+const IT = ['Do', 'Re', 'Mi', 'Fa', 'Sol', 'La', 'Si'], EN = ['C', 'D', 'E', 'F', 'G', 'A', 'B'], NAT = [0, 2, 4, 5, 7, 9, 11];
+const mod = (a, n) => ((a % n) + n) % n;
+const acc = (l, pc) => mod(pc - NAT[l] + 6, 12) - 6;
+const noteName = (l, pc) => { const a = acc(l, pc); return (opt.names === 'en' ? EN : IT)[l] + (a > 0 ? '♯'.repeat(a) : '♭'.repeat(-a)) };
+const name = c => noteName(c.l, c.pc) + (c.minor ? 'm' : '');
+const notesOf = c => [[c.l, c.pc], [(c.l + 2) % 7, (c.pc + (c.minor ? 3 : 4)) % 12], [(c.l + 4) % 7, (c.pc + 7) % 12]];
+function tidy(c) { // niente Do♭, Fa♭, Mi♯, Si♯ o doppie alterazioni come fondamentale: si usa il nome comune
+  if (Math.abs(acc(c.l, c.pc)) < 2 && !['0,11', '3,4', '2,5', '6,0'].includes(c.l + ',' + c.pc)) return c;
+  const l = NAT.includes(c.pc) ? NAT.indexOf(c.pc) : [0, 1, 2, 3, 4, 5, 6].find(i => acc(i, c.pc) === (acc(c.l, c.pc) < 0 ? 1 : -1));
+  return { ...c, l };
+}
+// P = maggiore/minore, L = scambio della sensibile, R = relativa: due note restano, una si sposta
+const MOVE = {
+  P: c => ({ l: c.l, pc: c.pc, minor: !c.minor }),
+  L: c => c.minor ? { l: mod(c.l - 2, 7), pc: mod(c.pc - 4, 12), minor: false } : { l: (c.l + 2) % 7, pc: (c.pc + 4) % 12, minor: true },
+  R: c => c.minor ? { l: (c.l + 2) % 7, pc: (c.pc + 3) % 12, minor: false } : { l: mod(c.l - 2, 7), pc: mod(c.pc - 3, 12), minor: true },
+};
+// ordine dei rami in senso orario, come nello schema di partenza
+const ORDER = { '': 'PLR', P: 'LR', PL: 'RP', PR: 'PL', PLR: 'PL', PLP: 'LR', PRP: 'RL', PRL: 'PR', L: 'RP', LR: 'PL', LP: 'RL', LRP: 'RL', LRL: 'PR', LPR: 'PL', LPL: 'PR', R: 'LP', RL: 'RP', RP: 'LR', RLR: 'LP', RLP: 'RL', RPL: 'PR', RPR: 'LP' };
+
+/* ---------- scelte ricordate ---------- */
+const opt = { root: '0,0,0', rings: '3', dwell: '230', sound: 'both', names: 'it' };
+try { Object.assign(opt, JSON.parse(localStorage.getItem('humanchords') || '{}')) } catch { }
+const ROOTS = ['0,0', '1,1', '1,2', '2,3', '2,4', '3,5', '3,6', '4,7', '5,8', '5,9', '6,10', '6,11'].map(s => s + ',0')
+  .concat(['0,0', '0,1', '1,2', '2,3', '2,4', '3,5', '3,6', '4,7', '4,8', '5,9', '6,10', '6,11'].map(s => s + ',1'));
+const parse = s => { const [l, pc, m] = s.split(',').map(Number); return { l, pc, minor: !!m } };
+function fillRoots() { $('root').innerHTML = ROOTS.map(s => `<option value="${s}">${name(parse(s))}</option>`).join(''); $('root').value = opt.root }
+
+/* ---------- la stella ---------- */
+let W = 0, H = 0, nodes = [], R = 26;
+function build() {
+  nodes = [];
+  const depth = +opt.rings;
+  const add = (c, word, parent, a, span) => {
+    const n = { c, word, parent, a, d: word.length, i: nodes.length, x: 0, y: 0 }; nodes.push(n);
+    if (n.d === depth) return;
+    const kids = [...ORDER[word]], s = span / kids.length;
+    kids.forEach((k, i) => add(tidy(MOVE[k](c)), word + k, n, word ? a - span / 2 + s * (i + .5) : -90 + 120 * i, s));
+  };
+  add(parse(opt.root), '', null, 0, 360);
+  hands.forEach(h => { h.node = h.cand = null; h.prog = 0 });
+  sounding = null; lastNode = null; stopPath(); place();
+}
+function place() {
+  const cs = getComputedStyle($('probe')), sT = parseFloat(cs.paddingTop) || 0, sB = parseFloat(cs.paddingBottom) || 0;
+  const top = sT + 88, bot = H - sB - 76, cy = (top + bot) / 2, depth = +opt.rings;
+  R = 24;
+  for (let k = 0; k < 4; k++) {
+    let rx = W / 2 - R - 8, ry = (bot - top) / 2 - R; const m = Math.min(rx, ry) * 1.75; rx = Math.min(rx, m); ry = Math.min(ry, m);
+    for (const n of nodes) { const f = n.d / depth, t = n.a * Math.PI / 180; n.x = W / 2 + Math.cos(t) * rx * f; n.y = cy + Math.sin(t) * ry * f }
+    let min = 1e9; for (const p of nodes) for (const q of nodes) if (p.i < q.i) min = Math.min(min, Math.hypot(p.x - q.x, p.y - q.y));
+    R = Math.min(44, min * .43);
+  }
+}
+function resize() { const d = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W * d; cv.height = H * d; cx.setTransform(d, 0, 0, d, 0, 0); place() }
+
+/* ---------- suono ---------- */
+const SMP = { piano: [41, 45, 49, 53, 57, 61, 65, 69, 73, 77, 81, 85, 89], cello: [36, 40, 43, 47, 50, 53, 57, 60, 64], violins: [55, 57, 59, 62, 66, 69, 72, 76, 79] };
+const LOOP = [.1, 1.7], BUF = {}, hz = m => 440 * 2 ** ((m - 69) / 12);
+let ac, bus, voices = [], loaded = false, triad = [60, 64, 67];
+function initAudio() {
+  ac = new (window.AudioContext || window.webkitAudioContext)();
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback' } catch { }
+  const comp = ac.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4; comp.attack.value = .008; comp.release.value = .25;
+  const lim = ac.createDynamicsCompressor(); lim.threshold.value = -1.5; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = .001; lim.release.value = .08;
+  bus = ac.createGain(); bus.gain.value = .9; bus.connect(comp); comp.connect(lim); lim.connect(ac.destination);
+}
+async function loadSamples(tick) {
+  const jobs = [['ir', 'samples/ir/stairs.mp3']]; let done = 0;
+  for (const [g, l] of Object.entries(SMP)) for (const m of l) jobs.push([`${g}/${m}`, `samples/${g}/${m}.mp3`]);
+  await Promise.all(jobs.map(async ([k, u]) => {
+    try { const r = await fetch(u); if (!r.ok) throw 0; const ab = await r.arrayBuffer(); BUF[k] = await new Promise((ok, ko) => { ac.decodeAudioData(ab, ok, ko)?.catch?.(ko) }) } catch { }
+    tick?.(++done, jobs.length);
+  }));
+  if (BUF.ir) { const cvv = ac.createConvolver(), s = ac.createGain(); cvv.buffer = BUF.ir; s.gain.value = .22; bus._rev = s; s.connect(cvv); cvv.connect(bus) }
+  loaded = Object.keys(BUF).length === jobs.length;
+}
+function note(g, m, vol, t) {
+  const src0 = SMP[g]?.filter(x => BUF[`${g}/${x}`]).sort((a, b) => Math.abs(a - m) - Math.abs(b - m))[0];
+  const env = ac.createGain(); let src;
+  if (src0 != null) { src = ac.createBufferSource(); src.buffer = BUF[`${g}/${src0}`]; src.playbackRate.value = hz(m) / hz(src0) }
+  else { src = ac.createOscillator(); src.type = 'triangle'; src.frequency.value = hz(m); vol *= .5 } // riserva se un campione non si carica
+  env.gain.setValueAtTime(0, t);
+  if (g === 'piano') env.gain.linearRampToValueAtTime(vol, t + .004);
+  else { env.gain.setTargetAtTime(vol, t, .06); if (src0 != null) { src.loop = true; src.loopStart = LOOP[0]; src.loopEnd = LOOP[1] } }
+  src.connect(env); env.connect(bus); if (bus._rev) env.connect(bus._rev);
+  src0 != null && g !== 'piano' ? src.start(t, LOOP[0] + Math.random() * 1.4) : src.start(t);
+  voices.push({ src, env });
+}
+function release(tau) { // spegne le voci in corso
+  if (!ac) return; const t = ac.currentTime;
+  for (const v of voices) { const g = v.env.gain; if (g.cancelAndHoldAtTime) g.cancelAndHoldAtTime(t); else { const x = g.value; g.cancelScheduledValues(t); g.setValueAtTime(x, t) } g.setTargetAtTime(0, t, tau); try { v.src.stop(t + tau * 7) } catch { } }
+  voices = [];
+}
+function lead(c) { // rivolto più vicino all'accordo precedente: si sente muovere una nota sola
+  const p = notesOf(c).map(n => n[1]); let best = null, cost = 1e9;
+  for (let b = 53; b < 70; b++) { const k = p.indexOf(b % 12); if (k < 0) continue;
+    const v = [b]; for (let i = 1; i < 3; i++) { let m = v[i - 1] + 1; while (m % 12 !== p[(k + i) % 3]) m++; v.push(m) }
+    const s = v.reduce((a, m, i) => a + Math.abs(m - triad[i]), 0) + Math.abs(v[1] - 64) * .12; if (s < cost) { cost = s; best = v } }
+  return triad = best;
+}
+function play(n) {
+  const prev = lastNode; lastNode = sounding = n; n.hit = performance.now();
+  if (ac) {
+    if (ac.state !== 'running') ac.resume();
+    release(.09); const t = ac.currentTime + .005, up = lead(n.c), low = 36 + mod(n.c.pc - 4, 12) + 4, s = opt.sound;
+    if (s !== 'strings') { note('piano', low, .5, t); up.forEach((m, i) => note('piano', m, .5, t + i * .008)) }
+    if (s !== 'piano') { const g = s === 'both' ? .17 : .32; note('cello', low, g, t); up.forEach(m => note('violins', m, g, t)) }
+  }
+  const old = prev ? notesOf(prev.c).map(q => q[1]) : null;
+  $('now').textContent = name(n.c); $('now').style.color = n.c.minor ? 'var(--min)' : 'var(--maj)';
+  $('notes').innerHTML = notesOf(n.c).map(([l, pc]) => { const s = noteName(l, pc); return old && !old.includes(pc) ? `<b>${s}</b>` : s }).join(' ');
+  if (route && n === route[ri]) { ri++; if (ri >= route.length) { stopPath(); $('path').textContent = 'Un altro'; say('Percorso completato!', 4000) } else tellPath() }
+}
+function letGo(n) { if (sounding === n) { sounding = null; release(.35) } }
+
+/* ---------- percorso guidato ---------- */
+let route = null, ri = 0, sounding = null, lastNode = null, msgUntil = 0;
+const say = (t, ms = 0) => { $('msg').textContent = t; msgUntil = ms ? performance.now() + ms : 0 };
+const near = n => nodes.filter(q => q.parent === n || n.parent === q);
+function startPath() {
+  route = [nodes[0]]; ri = 0;
+  while (route.length < 9) { const n = route.at(-1), all = near(n), fresh = all.filter(q => q !== route.at(-2)), l = fresh.length ? fresh : all; route.push(l[Math.random() * l.length | 0]) }
+  $('path').textContent = 'Ferma'; $('path').setAttribute('aria-pressed', 'true'); tellPath();
+}
+function stopPath() { route = null; $('path').textContent = 'Percorso'; $('path').setAttribute('aria-pressed', 'false'); say('') }
+const tellPath = () => say(`Tocca ${name(route[ri].c)} (${ri + 1} di ${route.length})`);
+$('path').onclick = () => route ? stopPath() : startPath();
+
+/* ---------- mani: suona solo il dito che si ferma ---------- */
+const mk = () => ({ on: false, x: 0, y: 0, sp: 0, node: null, cand: null, prog: 0, seen: 0, t: 0 });
+const hands = [mk(), mk()];
+const SLOW = 2.6;    // velocità massima (raggi al secondo) perché la sosta conti
+const WIN = 140;     // ms su cui si misura lo spostamento netto: il tremolio si annulla, un passaggio no
+const LOST = 450;    // ms di mano persa dalla fotocamera prima di considerarla tolta
+function drop(h) { if (h.node) letGo(h.node); h.on = false; h.node = h.cand = null; h.prog = 0 }
+function moveHand(h, x, y, now) {
+  if (!h.on) { Object.assign(h, { on: true, x, y, sp: 9, tr: [{ x, y, t: now }], node: null, cand: null, prog: 0, t: now, seen: now }); return }
+  const dt = Math.max(.008, Math.min(.2, (now - h.t) / 1000)), raw = Math.hypot(x - h.x, y - h.y) / dt;
+  const k = 1 - Math.exp(-dt * (9 + raw / R * 2.2)); // fermo: molto filtrato; veloce: segue subito
+  h.x += (x - h.x) * k; h.y += (y - h.y) * k; h.t = h.seen = now;
+  h.tr.push({ x: h.x, y: h.y, t: now }); while (h.tr.length > 2 && now - h.tr[1].t >= WIN) h.tr.shift();
+  const o = h.tr[0]; h.sp = now - o.t < WIN * .7 ? 9 : Math.hypot(h.x - o.x, h.y - o.y) / (now - o.t) * 1000 / R;
+  const dist = n => Math.hypot(n.x - h.x, n.y - h.y);
+  if (h.node && dist(h.node) > R * 1.35) { letGo(h.node); h.node = null }
+  let c = null; for (const n of nodes) if (dist(n) < R * 1.05 && (!c || dist(n) < dist(c))) c = n;
+  if (c === h.node) c = null;
+  if (c !== h.cand) { h.cand = c; h.prog = 0 }
+  if (!c) return;
+  if (h.sp > SLOW) { h.prog = 0; return }
+  h.prog += dt * 1000 / +opt.dwell;
+  if (h.prog >= 1) { h.node = c; h.cand = null; h.prog = 0; play(c) }
+}
+const toScreen = p => { // fotocamera a specchio, riempie lo schermo
+  const vw = video.videoWidth, vh = video.videoHeight, s = Math.max(W / vw, H / vh);
+  return { x: W / 2 - (p.x - .5) * vw * s, y: H / 2 + (p.y - .5) * vh * s };
+};
+function onHands(list, now) {
+  const pts = [];
+  for (const lm of list) {
+    const a = toScreen(lm[0]), b = toScreen(lm[9]), dy = b.y - a.y;
+    if (dy > 0 && Math.abs(b.x - a.x) < dy * .7) continue; // braccio lungo il corpo, mano che pende: non conta
+    const t = toScreen(lm[8]); if (t.x < -20 || t.x > W + 20 || t.y < -20 || t.y > H + 20) continue;
+    pts.push(t);
+  }
+  // ogni punto resta alla mano più vicina, così le due mani non si scambiano
+  const free = new Set(hands), pairs = [];
+  pts.forEach(p => hands.forEach(h => { if (h.on) pairs.push([Math.hypot(p.x - h.x, p.y - h.y), p, h]) }));
+  pairs.sort((a, b) => a[0] - b[0]);
+  const used = new Set();
+  for (const [d, p, h] of pairs) if (free.has(h) && !used.has(p) && d < W * .6) { free.delete(h); used.add(p); moveHand(h, p.x, p.y, now) }
+  for (const p of pts) if (!used.has(p)) { const h = [...free].find(q => !q.on); if (h) { free.delete(h); moveHand(h, p.x, p.y, now) } }
+  for (const h of free) if (h.on && now - h.seen > LOST) drop(h);
+}
+
+/* ---------- tocco sullo schermo (prova senza fotocamera) ---------- */
+const fingers = new Map();
+const under = e => nodes.find(n => Math.hypot(n.x - e.clientX, n.y - e.clientY) < R * 1.1);
+cv.addEventListener('pointerdown', e => { if (!running) return; const n = under(e); if (n) { fingers.set(e.pointerId, n); play(n) } });
+for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, e => { const n = fingers.get(e.pointerId); if (n) { fingers.delete(e.pointerId); letGo(n) } });
+
+/* ---------- fotocamera ---------- */
+let landmarker, stream, running = false, cam = false, wake, lastV = -1, lastSeen = 0;
+async function loadModel() {
+  const { HandLandmarker, FilesetResolver } = await import(MP + '/vision_bundle.mjs');
+  const fs = await FilesetResolver.forVisionTasks(MP + '/wasm');
+  const o = delegate => ({ baseOptions: { modelAssetPath: MODEL, delegate }, runningMode: 'IMAGE', numHands: 2, minHandDetectionConfidence: .5, minHandPresenceConfidence: .5 });
+  try { return await HandLandmarker.createFromOptions(fs, o('GPU')) } catch { return await HandLandmarker.createFromOptions(fs, o('CPU')) }
+}
+async function openCam() {
+  stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } });
+  video.srcObject = stream; await video.play();
+}
+/* A un metro la mano è troppo piccola per essere trovata nell'immagine intera.
+   Si analizza quindi un quadrato: attorno alla mano già trovata, oppure, se manca, le zone dello schermo a turno. */
+const EYE = 448, eye = Object.assign(document.createElement('canvas'), { width: EYE, height: EYE }), ex = eye.getContext('2d', { willReadFrequently: false });
+let tracks = [], scan = 0, tick = 0;
+function look(x, y, side) { // mani nel quadrato centrato in x,y (pixel del video)
+  ex.fillStyle = '#777'; ex.fillRect(0, 0, EYE, EYE);
+  ex.drawImage(video, x - side / 2, y - side / 2, side, side, 0, 0, EYE, EYE);
+  return landmarker.detect(eye).landmarks.map(lm => {
+    const p = lm.map(q => ({ x: x + (q.x - .5) * side, y: y + (q.y - .5) * side })), xs = p.map(q => q.x), ys = p.map(q => q.y);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    return { p, x: (x0 + x1) / 2, y: (y0 + y1) / 2, size: Math.max(x1 - x0, y1 - y0) };
+  });
+}
+function findHands() {
+  const vw = video.videoWidth, vh = video.videoHeight, s = Math.max(W / vw, H / vh), w = W / s, h = H / s; // parte visibile
+  const found = [], put = l => l.forEach(m => { if (found.length < 2 && !found.some(f => Math.hypot(f.x - m.x, f.y - m.y) < Math.max(f.size, m.size) * .5)) found.push(m) });
+  const lost = [];
+  for (const t of tracks) if (!found.some(f => Math.hypot(f.x - t.x, f.y - t.y) < f.size * .5)) {
+    const l = look(t.x, t.y, Math.max(200, t.size * (t.miss ? 5 : 3.4))); put(l);
+    if (!l.length && (t.miss = (t.miss || 0) + 1) < 5) lost.push(t); // persa un attimo: la si cerca ancora lì, in una zona più ampia
+  }
+  if (!found.length || (found.length < 2 && ++tick % 5 === 0)) {
+    const side = Math.min(w, h) * 1.05, long = Math.max(w, h), n = Math.max(1, Math.ceil((long - side) / (side * .6)) + 1), k = scan++ % n;
+    const o = n > 1 ? -long / 2 + side / 2 + (long - side) * k / (n - 1) : 0;
+    put(h > w ? look(vw / 2, vh / 2 + o, side) : look(vw / 2 + o, vh / 2, side));
+  }
+  tracks = found.concat(lost).slice(0, 2); return found.map(f => f.p.map(q => ({ x: q.x / vw, y: q.y / vh })));
+}
+async function awake() { try { wake = await navigator.wakeLock?.request('screen') } catch { } }
+
+/* ---------- disegno ---------- */
+const PINK = '#ff7fb6', BLUE = '#74c7f7', GOLD = '#ffd25e';
+function draw(now) {
+  cx.globalAlpha = 1; cx.fillStyle = '#1b1a22'; cx.fillRect(0, 0, W, H);
+  if (cam && video.videoWidth) {
+    const vw = video.videoWidth, vh = video.videoHeight, s = Math.max(W / vw, H / vh);
+    cx.save(); cx.translate(W, 0); cx.scale(-1, 1); cx.drawImage(video, (W - vw * s) / 2, (H - vh * s) / 2, vw * s, vh * s); cx.restore();
+    cx.fillStyle = 'rgba(27,26,34,.42)'; cx.fillRect(0, 0, W, H);
+  }
+  const goal = route?.[ri], from = route && ri ? route[ri - 1] : null, nb = sounding ? near(sounding) : [];
+  cx.lineCap = 'round';
+  for (const n of nodes) if (n.parent) {
+    const p = n.parent, way = goal && from && ((n === goal && p === from) || (p === goal && n === from)), live = n === sounding || p === sounding;
+    cx.strokeStyle = way ? GOLD : live ? '#fff' : 'rgba(246,241,234,.5)'; cx.lineWidth = way ? 5 : live ? 3 : 1.5;
+    cx.beginPath(); cx.moveTo(p.x, p.y); cx.lineTo(n.x, n.y); cx.stroke();
+  }
+  cx.textAlign = 'center'; cx.textBaseline = 'middle';
+  for (const n of nodes) {
+    const col = n.c.minor ? BLUE : PINK, on = n === sounding, r = R * (on ? 1.16 : 1), age = Math.max(0, (now - (n.hit ?? -1e9)) / 700);
+    if (age < 1) { cx.globalAlpha = 1 - age; cx.strokeStyle = col; cx.lineWidth = 4; cx.beginPath(); cx.arc(n.x, n.y, R * (1.1 + age * 1.3), 0, 7); cx.stroke(); cx.globalAlpha = 1 }
+    cx.beginPath(); cx.arc(n.x, n.y, r, 0, 7); cx.fillStyle = on ? col : 'rgba(27,26,34,.8)'; cx.fill();
+    cx.strokeStyle = col; cx.lineWidth = nb.includes(n) ? 4 : 2; cx.stroke();
+    if (n === goal) { cx.strokeStyle = GOLD; cx.lineWidth = 4; cx.beginPath(); cx.arc(n.x, n.y, R + 6 + Math.sin(now / 180) * 2, 0, 7); cx.stroke() }
+    const s = name(n.c); let f = Math.min(24, R * .78); cx.font = `700 ${f}px Figtree, system-ui, sans-serif`;
+    const w = cx.measureText(s).width; if (w > r * 1.65) cx.font = `700 ${f * r * 1.65 / w}px Figtree, system-ui, sans-serif`;
+    cx.fillStyle = on ? '#1b1a22' : col; cx.fillText(s, n.x, n.y + 1);
+  }
+  for (const h of hands) if (h.on) {
+    if (h.cand && h.prog > 0) { cx.strokeStyle = '#fff'; cx.lineWidth = 6; cx.beginPath(); cx.arc(h.cand.x, h.cand.y, R + 2, -Math.PI / 2, -Math.PI / 2 + Math.min(1, h.prog) * Math.PI * 2); cx.stroke() }
+    // anello vuoto, così il nome dell'accordo resta leggibile sotto il dito
+    for (const [c, w] of [['#1b1a22', 7], [h.node ? GOLD : '#fff', 4]]) { cx.strokeStyle = c; cx.lineWidth = w; cx.beginPath(); cx.arc(h.x, h.y, 13, 0, 7); cx.stroke() }
+  }
+}
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (running && cam && landmarker && video.readyState >= 2 && video.currentTime !== lastV) {
+    lastV = video.currentTime; let r; try { r = findHands() } catch { tracks = [] }
+    onHands(r || [], now);
+    if (hands.some(h => h.on)) lastSeen = now;
+  } else if (cam) hands.forEach(h => { if (h.on && now - h.seen > LOST) drop(h) });
+  if (running) {
+    if (msgUntil && now > msgUntil) say('');
+    if (!route && !msgUntil) { const t = !cam ? 'Tocca un accordo' : now - lastSeen > 1500 ? 'Alza una mano davanti alla fotocamera' : ''; if ($('msg').textContent !== t) $('msg').textContent = t }
+  }
+  draw(now);
+}
+
+/* ---------- avvio e comandi ---------- */
+async function begin(withCam) {
+  $('err').textContent = '';
+  if (withCam && !navigator.mediaDevices?.getUserMedia) { $('err').textContent = 'Questo browser non dà accesso alla fotocamera. Apri la pagina in Safari.'; return }
+  $('start').disabled = $('nocam').disabled = true; $('load').hidden = false; $('loadtxt').textContent = withCam ? 'Apro la fotocamera…' : 'Carico i suoni…';
+  try {
+    if (!ac) initAudio();
+    ac.resume(); const b = ac.createBufferSource(); b.buffer = ac.createBuffer(1, 1, 22050); b.connect(ac.destination); b.start(); // sblocca l'audio su iOS
+    const snd = loaded ? null : loadSamples((d, n) => { $('loadtxt').textContent = `Carico i suoni: ${d} di ${n}` });
+    if (withCam) { await openCam(); if (!landmarker) { const m = loadModel(); await snd; $('loadtxt').textContent = 'Carico il riconoscimento della mano… la prima volta può volerci un po’'; landmarker = await m } }
+    await snd;
+    cam = withCam; running = true; lastSeen = performance.now(); $('intro').hidden = true; $('top').hidden = $('bot').hidden = false; $('now').textContent = $('notes').textContent = ''; awake();
+  } catch (e) {
+    stream?.getTracks().forEach(t => t.stop()); stream = null;
+    $('err').textContent = /NotAllowed|Permission/i.test(e?.name + e?.message) ? 'La fotocamera è bloccata. Vai in Impostazioni > Safari > Fotocamera, scegli «Consenti» e riprova.' : 'Non è partita. Controlla la connessione e riprova.\n(' + (e?.message || e) + ')';
+  }
+  $('load').hidden = true; $('start').disabled = $('nocam').disabled = false;
+}
+$('start').onclick = () => begin(true); $('nocam').onclick = () => begin(false);
+$('quit').onclick = () => { running = cam = false; hands.forEach(drop); sounding = null; release(.1); stopPath(); stream?.getTracks().forEach(t => t.stop()); stream = null; wake?.release?.(); $('set').hidden = $('top').hidden = $('bot').hidden = true; $('intro').hidden = false };
+$('gear').onclick = () => { $('set').hidden = !$('set').hidden }; $('shut').onclick = () => { $('set').hidden = true };
+for (const k of Object.keys(opt)) $(k).onchange = e => { opt[k] = e.target.value; try { localStorage.setItem('humanchords', JSON.stringify(opt)) } catch { } if (k === 'names') { fillRoots(); $('now').textContent = $('notes').textContent = ''; if (route) tellPath() } if (k === 'root' || k === 'rings') { release(.2); build() } };
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && running) { awake(); ac?.resume(); if (cam) video.play().catch(() => { }) } else { hands.forEach(drop); release(.1); sounding = null } });
+
+const probe = document.createElement('div'); probe.id = 'probe'; probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)'; document.body.append(probe);
+fillRoots(); for (const k of ['rings', 'dwell', 'sound', 'names']) $(k).value = opt[k];
+resize(); build(); addEventListener('resize', resize); requestAnimationFrame(frame);
+window.__hc = { hands, onHands, moveHand, get nodes() { return nodes }, get R() { return R }, get sounding() { return sounding && name(sounding.c) }, get route() { return route }, get ri() { return ri }, get triad() { return triad }, get loaded() { return loaded }, name }; // per i test
+</script>
+</body>
+</html>
