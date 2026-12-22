@@ -515,8 +515,10 @@ const currentChord = () => isTree() ? treeChord : CLASSIC[chordIdx];
 /* FRASI DI 4 BATTUTE: l'accordo scelto coi gesti entra a tempo (a metà o a inizio battuta),
    la frase si apre con un accento e l'ultima battuta chiude: la melodia va sulle note dell'accordo,
    la batteria fa un piccolo stacco e la voce della destra prende fiato prima della frase nuova. */
-let soundChord = HOME, bar = 0;
-const heardChord = () => soundChord;
+let soundChord = HOME, bar = 0, onDom = false;
+// sul quarto tempo di ogni battuta l'accordo lascia il posto al suo quinto grado (dominante, sempre maggiore), poi sull'uno torna
+const domOf = c => ({ pc: (c.pc + 7) % 12, minor: false });
+const heardChord = () => onDom ? domOf(soundChord) : soundChord;
 const triadPcs = c => [c.pc, (c.pc + (c.minor ? 3 : 4)) % 12, (c.pc + 7) % 12];
 
 // condotta delle voci: ogni voce del pad va alla nota più vicina, così le note comuni restano ferme
@@ -589,12 +591,13 @@ function voiceLead(pcs) {
 // nell'albero la melodia segue l'accordo: stessa fondamentale, scala maggiore o minore secondo l'accordo
 function melodyKey() {
   if ($('scale').value === ARP) { // scomposizione dell'accordo: fondamentale, terza, quinta
-    const c = soundChord; return { sc: c.minor ? [0, 3, 7] : [0, 4, 7], off: ((c.pc + 6) % 12) - 6, arp: true };
+    const c = heardChord(); return { sc: c.minor ? [0, 3, 7] : [0, 4, 7], off: ((c.pc + 6) % 12) - 6, arp: true };
   }
   const chosen = SCALES[$('scale').value];
   if (!isTree()) return { sc: chosen, off: 0 };
   const c = soundChord;
-  const sc = c.minor ? (chosen.includes(3) ? chosen : SCALES['Pentatonica minore']) : (chosen.includes(4) ? chosen : SCALES['Pentatonica maggiore']);
+  let sc = c.minor ? (chosen.includes(3) ? chosen : SCALES['Pentatonica minore']) : (chosen.includes(4) ? chosen : SCALES['Pentatonica maggiore']);
+  if (onDom && c.minor && sc.includes(10)) sc = sc.map(x => x === 10 ? 11 : x); // sulla dominante di un minore: sensibile alzata
   return { sc, off: ((c.pc + 6) % 12) - 6 };
 }
 function scaleNoteAt(i, octaves, base) { // nota numero i della scala (limitata all'estensione)
@@ -653,9 +656,10 @@ function playStep(s, t) {
   if (!active || S.still > .6) { lead.g.gain.setTargetAtTime(0, t, S.still > .6 ? .8 : .3); lead.on = false }
   if (!active) return;
   if (s === 0 && ckey(soundChord) !== ckey(currentChord())) { soundChord = currentChord(); S.flash.chordIn = now } // il cambio entra sempre sull'uno della battuta
+  onDom = s >= 12; // quarto tempo: quinto grado
   const phraseEnd = bar === 3 && s >= 8, breath = bar === 3 && s >= 13;
   if (s === 0) S.flash.phrase = now;
-  if (s % 2 === 0) { const vm = voiceLead(triadPcs(soundChord)); if (!padStrings(vm, t)) vm.forEach((m, i) => { // il cambio d'accordo cade sull'ottavo, con passaggio rapido
+  if (s % 2 === 0) { const vm = voiceLead(triadPcs(heardChord())); if (!padStrings(vm, t)) vm.forEach((m, i) => { // il cambio d'accordo cade sull'ottavo, con passaggio rapido
     padOscs[i * 2].frequency.setTargetAtTime(midiHz(m), t, .05);
     padOscs[i * 2 + 1].frequency.setTargetAtTime(midiHz(m), t, .05);
   }) }
@@ -675,7 +679,7 @@ function playStep(s, t) {
     const i0 = scaleIdx(1 - S.rY, 2);
     let n = scaleNoteAt(i0, 2, ROOT);
     if (phraseEnd) { // cadenza: la melodia si appoggia sulla nota dell'accordo più vicina
-      const pcs = triadPcs(soundChord); let best = n, bd = 99;
+      const pcs = triadPcs(heardChord()); let best = n, bd = 99;
       for (let d = -6; d <= 6; d++) if (pcs.includes(((n + d) % 12 + 12) % 12) && Math.abs(d) < bd) { bd = Math.abs(d); best = n + d }
       n = best;
     }
@@ -698,7 +702,7 @@ function playStep(s, t) {
   // BASSO ELETTRICO guidato dal movimento della testa: più la muovi, più note. La nota segue l'accordo.
   const hb = S.hSpd > 1.2 ? 2 : S.hSpd > .55 ? 4 : S.hSpd > .22 ? 8 : 0;
   if (hb && s % hb === 0 && S.still < .5) {
-    const root = 28 + ((soundChord.pc - 4 + 12) % 12); // fondamentale tra Mi1 e Re#2
+    const root = 28 + ((heardChord().pc - 4 + 12) % 12); // fondamentale tra Mi1 e Re#2
     const pat = s % 8 === 0 ? 0 : [7, 12, 7, 0][S.bassN % 4]; // sul battere la fondamentale, poi quinta e ottava
     S.bassN++;
     const sd = 60 / bpm / 4;
@@ -1039,7 +1043,7 @@ $('flip').onclick = async () => { facing = facing === 'user' ? 'environment' : '
 $('mute').onclick = () => { muted = !muted; master.gain.setTargetAtTime(muted ? 0 : .9, ac.currentTime, .05); $('wave').style.display = muted ? 'none' : ''; $('mute').setAttribute('aria-label', muted ? 'Riattiva audio' : 'Silenzia') };
 
 // hook per i test automatici
-window.__hm = { S, playStep: (s) => playStep(s, ac.currentTime + .01), analyse, ripples, draw, PLR, chordName, voiceLead, DIST, TG, get chord() { return treeChord } };
+window.__hm = { S, playStep: (s) => playStep(s, ac.currentTime + .01), analyse, ripples, draw, PLR, chordName, voiceLead, DIST, TG, get heard() { return chordName(heardChord()) }, get chord() { return treeChord } };
 }
 </script>
 </body>
