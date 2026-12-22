@@ -10,3 +10,7 @@ Apri da Safari sull'iPhone il link di GitHub Pages e usa Condividi > Aggiungi al
 ## Versione di gruppo
 
 `gruppo.html` (https://clasupernewproject.github.io/humanmusic/gruppo.html) è pensata per 10–20 bambini: la musica reagisce al gruppo nel suo insieme. Percentuale con le braccia alzate = campanelli più fitti e acuti e suono più aperto, percentuale accucciati = musica bassa e misteriosa (con tutti giù resta un battito di cuore), rialzarsi tutti insieme = «tadaa», quanto si muove il gruppo = batteria e tempo. L'inquadratura viene divisa in 6 riquadri perché il riconoscimento trovi anche i bambini piccoli e lontani. C'è anche una modalità di prova senza fotocamera, con i cursori.
+
+## Humanchords
+
+`humanchords/` (https://clasupernewproject.github.io/humanmusic/humanchords/) è un'app a sé, con i suoi campioni: la cartella si può spostare così com'è. Mostra la stella degli accordi (da ogni accordo partono maggiore/minore, scambio della sensibile e relativa) sopra l'immagine della fotocamera; si suona con l'indice a mezz'aria. Un accordo parte solo se il dito si ferma, non se ci passa sopra. *Percorso* propone una sequenza di accordi vicini per esercitarsi.
