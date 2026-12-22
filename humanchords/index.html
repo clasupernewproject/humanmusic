@@ -390,7 +390,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 const probe = document.createElement('div'); probe.id = 'probe'; probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)'; document.body.append(probe);
 fillRoots(); for (const k of ['rings', 'dwell', 'sound', 'names']) $(k).value = opt[k];
 resize(); build(); addEventListener('resize', resize); requestAnimationFrame(frame);
-window.__hc = { hands, onHands, moveHand, get nodes() { return nodes }, get R() { return R }, get sounding() { return sounding && name(sounding.c) }, get route() { return route }, get ri() { return ri }, get triad() { return triad }, get loaded() { return loaded }, name }; // per i test
+window.__hc = { hands, findHands, onHands, moveHand, get nodes() { return nodes }, get R() { return R }, get sounding() { return sounding && name(sounding.c) }, get route() { return route }, get ri() { return ri }, get triad() { return triad }, get loaded() { return loaded }, name }; // per i test
 </script>
 </body>
 </html>
