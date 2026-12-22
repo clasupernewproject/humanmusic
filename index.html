@@ -716,7 +716,6 @@ function playStep(s, t) {
   // inizio frase: accento (cassa, basso sulla fondamentale e, se ti muovi, un piatto leggero)
   if (bar === 0 && s === 0 && S.still < .5) {
     kick(t, .9); bass(28 + ((soundChord.pc - 4 + 12) % 12), t, .7, 1.8);
-    if (S.energy > .15) cymbal(t, .45);
   }
   // ultima battuta: piccolo stacco di batteria sugli ultimi due tempi
   if (bar === 3 && S.energy > .2 && S.still < .5) {
@@ -725,7 +724,7 @@ function playStep(s, t) {
   }
   // batteria a strati secondo l'energia
   const e = S.energy;
-  if (S.wake) { cymbal(t, .7); kick(t, 1); S.wake = false }
+  if (S.wake) { kick(t, 1); S.wake = false } // ripartenza: solo cassa, niente piatto automatico
   if (S.still > .5) return // fermo: niente batteria
   const legsOff = performance.now() - S.lastLeg > 4000; // se non usi le gambe, una base leggera tiene il tempo
   if (legsOff && e > .25 && s % 8 === 0) kick(t, .6);
@@ -795,14 +794,16 @@ function analyse(lm, dt) {
     // BATTITO DI MANI: i polsi si avvicinano velocemente fino quasi a toccarsi
     if (rw.v > .5 && lw.v > .5) {
       const d = Math.hypot(rw.x - lw.x, rw.y - lw.y) / shW, closing = S.handD == null ? 0 : (S.handD - d) * shW / torso / dt;
-      if (S.clapArm && d < .55 && closing > 2) { trig('clap', () => cymbal(ac.currentTime + .005, .9), 250); S.clapArm = false }
-      if (d > 1) S.clapArm = true;
+      // più difficile: mani davvero vicine, chiusura veloce per due fotogrammi di fila, mani aperte prima e pausa tra un piatto e l'altro
+      S.clapN = closing > 3 ? (S.clapN || 0) + 1 : 0;
+      if (S.clapArm && d < .38 && S.clapN >= 2 && performance.now() - (S.lastClap || 0) > 700) { S.lastClap = performance.now(); trig('clap', () => cymbal(ac.currentTime + .005, .9), 250); S.clapArm = false }
+      if (d > 1.4) S.clapArm = true;
       S.handD = d;
     } else S.handD = null;
     // salto: i fianchi salgono rapidamente
     const hy = hipY; hipHist.push([performance.now(), hy]); while (hipHist.length > 12) hipHist.shift();
     const old = hipHist[0];
-    if (old && old[1] - hy > torso * .35 && performance.now() - (S.lastJump || 0) > 900) { S.lastJump = performance.now(); hipHist = []; trig('jump', () => splash(ac.currentTime + .005), 900) }
+    if (old && old[1] - hy > torso * .45 && performance.now() - (S.lastJump || 0) > 900) { S.lastJump = performance.now(); hipHist = []; trig('jump', () => splash(ac.currentTime + .005), 900) }
   }
   // TESTA: inclinazione (linea tra le orecchie) e cenno rapido
   const re = P(8), le = P(7), nose = P(0);
